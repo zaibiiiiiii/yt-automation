@@ -2,7 +2,6 @@ import { auditLog } from "../core/audit.mjs";
 
 /**
  * Filter claims so every retained factual claim has a valid sourceId in `sources`.
- * Unsourced claims are dropped and logged.
  */
 export function enforceClaimSourcing(claims, sources, videoId) {
   const validIds = new Set(sources.map((s) => s.id));
@@ -26,58 +25,86 @@ export function enforceClaimSourcing(claims, sources, videoId) {
   return kept;
 }
 
+async function callMultiModelJson({ model, prompt }) {
+  if (model.startsWith("gemini") && process.env.GEMINI_API_KEY) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: "application/json" },
+        }),
+      }
+    );
+    if (!res.ok) throw new Error(`Gemini ${model} error ${res.status}`);
+    const data = await res.json();
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  if (model.startsWith("gpt") && process.env.OPENAI_API_KEY) {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    if (!res.ok) throw new Error(`OpenAI ${model} error ${res.status}`);
+    const data = await res.json();
+    const raw = data?.choices?.[0]?.message?.content;
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  return null;
+}
+
 /**
- * Build a sourced documentary script from a scored topic.
- * Uses GEMINI_API_KEY if set, otherwise builds a deterministic sourced script.
+ * Build a sourced documentary script from a scored topic or custom prompt.
+ * Supports multiple models: gemini-2.5-flash, gemini-2.5-pro, gpt-4o-mini, gpt-4o, deterministic-offline.
  */
-export async function generateSourcedScript(topic, videoId) {
-  const sources = (topic.sources || [topic.source]).map((src, i) => ({
+export async function generateSourcedScript(topic, videoId, { model = process.env.LLM_MODEL || "gemini-2.5-flash" } = {}) {
+  const sources = (topic.sources || [topic.source || "user_prompt"]).map((src, i) => ({
     id: `SRC-${i + 1}`,
     name: src,
-    url: topic.url,
+    url: topic.url || "https://example.org/prompt",
     title: topic.title,
   }));
 
   const primarySrcId = sources[0].id;
-  let hook = `${topic.title}.`;
+  let hook = topic.customPrompt ? topic.customPrompt : `${topic.title}.`;
   let claims = [
     {
-      text: `Reported across ${sources.length} independent feed${sources.length > 1 ? "s" : ""}: ${topic.title}.`,
-      sourceId: primarySrcId,
-      numbers: [],
-    },
-    {
-      text: `Initial reporting surfaced on ${sources[0].name} with rapid engagement.`,
+      text: topic.customPrompt
+        ? topic.customPrompt
+        : `Reported across ${sources.length} independent feed${sources.length > 1 ? "s" : ""}: ${topic.title}.`,
       sourceId: primarySrcId,
       numbers: [],
     },
   ];
 
-  if (process.env.GEMINI_API_KEY) {
+  if (model !== "deterministic-offline") {
     try {
-      const prompt = `Write a concise 25-second documentary script about: "${topic.title}". Return JSON with { "hook": string, "claims": [{"text": string, "sourceId": "${primarySrcId}", "numbers": string[]}] }. Every claim MUST cite "${primarySrcId}".`;
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json" },
-          }),
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed.hook) hook = parsed.hook;
-          if (Array.isArray(parsed.claims)) claims = parsed.claims;
-        }
-      }
-    } catch {
-      // Fallback to deterministic sourced claims
+      const prompt = `Write a high-retention documentary script based on: "${
+        topic.customPrompt || topic.title
+      }". Return JSON with { "hook": string, "claims": [{"text": string, "sourceId": "${primarySrcId}", "numbers": string[]}] }. Every claim MUST cite "${primarySrcId}".`;
+      const parsed = await callMultiModelJson({ model, prompt });
+      if (parsed?.hook) hook = parsed.hook;
+      if (Array.isArray(parsed?.claims) && parsed.claims.length > 0) claims = parsed.claims;
+    } catch (err) {
+      auditLog(videoId, "script", "model_fallback", {
+        model,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -86,9 +113,13 @@ export async function generateSourcedScript(topic, videoId) {
     throw new Error(`All claims dropped as unsourced for ${videoId}`);
   }
 
-  const fullNarration = [hook, ...sourcedClaims.map((c) => c.text)].join(" ");
+  const fullNarration = topic.customPrompt && model === "deterministic-offline"
+    ? topic.customPrompt
+    : [hook, ...sourcedClaims.map((c) => c.text)].join(" ");
+
   const scriptObj = {
     videoId,
+    modelUsed: model,
     title: topic.title,
     hook,
     claims: sourcedClaims,
@@ -97,6 +128,7 @@ export async function generateSourcedScript(topic, videoId) {
   };
 
   auditLog(videoId, "script", "ok", {
+    model,
     claimCount: sourcedClaims.length,
     sourceCount: sources.length,
   });

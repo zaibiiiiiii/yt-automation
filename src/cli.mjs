@@ -38,14 +38,26 @@ async function runProduce({ dryRun }) {
     return;
   }
 
-  const candidates = await scoutTopics({ dryRun });
-  const selected = scoreAndSelectTopics(candidates, { limit: 1 });
-  if (selected.length === 0) {
-    console.log("[SCORER] No eligible topics passed blocklist/14-day buffer.");
-    return;
+  const customPrompt = (process.env.CUSTOM_PROMPT || "").trim();
+  let topic;
+  if (customPrompt) {
+    topic = {
+      id: `prompt:${crypto.createHash("sha1").update(customPrompt).digest("hex").slice(0, 12)}`,
+      title: customPrompt.slice(0, 95),
+      url: "https://yt-automation-ui.vercel.app",
+      source: "web_ui_prompt",
+      sources: ["web_ui_prompt"],
+      customPrompt,
+    };
+  } else {
+    const candidates = await scoutTopics({ dryRun });
+    const selected = scoreAndSelectTopics(candidates, { limit: 1 });
+    if (selected.length === 0) {
+      console.log("[SCORER] No eligible topics passed blocklist/14-day buffer.");
+      return;
+    }
+    topic = selected[0];
   }
-
-  const topic = selected[0];
   const videoId = `vid_${crypto.createHash("sha1").update(topic.id).digest("hex").slice(0, 10)}`;
   auditLog(videoId, "pipeline", "started", { topic, dryRun });
 

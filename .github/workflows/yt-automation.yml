@@ -16,6 +16,22 @@ on:
         description: "Run without live uploads/API mutations"
         required: true
         default: "true"
+      prompt:
+        description: "Optional custom prompt or narration text"
+        required: false
+        default: ""
+      model:
+        description: "LLM model (gemini-2.5-flash | gemini-2.5-pro | gpt-4o-mini | gpt-4o | deterministic-offline)"
+        required: false
+        default: "gemini-2.5-flash"
+      format:
+        description: "Video format (both | 9x16 | 16x9)"
+        required: false
+        default: "both"
+      voice:
+        description: "edge-tts voice name"
+        required: false
+        default: "en-US-AndrewMultilingualNeural"
 
 jobs:
   run-pipeline:
@@ -26,7 +42,12 @@ jobs:
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
       YT_CHANNEL_ID: ${{ secrets.YT_CHANNEL_ID }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+      CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
+      LLM_MODEL: ${{ github.event.inputs.model || 'gemini-2.5-flash' }}
+      VIDEO_FORMAT: ${{ github.event.inputs.format || 'both' }}
+      TTS_VOICE: ${{ github.event.inputs.voice || 'en-US-AndrewMultilingualNeural' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,7 +61,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y ffmpeg
           pip install edge-tts
       - name: Run Scheduled Automation
-        working-directory: yt-automation
+        working-directory: .
         run: |
           if [ "${{ github.event.schedule }}" = "15 * * * *" ]; then
             node src/cli.mjs --mode=moderate

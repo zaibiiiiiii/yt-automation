@@ -29,11 +29,12 @@ export async function generateVoice(scriptObj, { dryRun = false } = {}) {
     return { masterWav, wordsJson, words, durationSec: words.length * 0.4 };
   }
 
+  const voiceName = process.env.TTS_VOICE || "en-US-AndrewMultilingualNeural";
   const pyScript = `
 import asyncio, json, edge_tts
 TEXT = ${JSON.stringify(scriptObj.fullNarration)}
 async def run():
-    c = edge_tts.Communicate(TEXT, "en-US-AndrewMultilingualNeural", boundary="WordBoundary")
+    c = edge_tts.Communicate(TEXT, ${JSON.stringify(voiceName)}, boundary="WordBoundary")
     words = []
     with open(${JSON.stringify(rawMp3)}, "wb") as f:
         async for ch in c.stream():
