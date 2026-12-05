@@ -94,9 +94,11 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
 
   if (model !== "deterministic-offline") {
     try {
-      const prompt = `Write a high-retention documentary script based on: "${
-        topic.customPrompt || topic.title
-      }". Return JSON with { "hook": string, "claims": [{"text": string, "sourceId": "${primarySrcId}", "numbers": string[]}] }. Every claim MUST cite "${primarySrcId}".`;
+      const feedback = (process.env.FEEDBACK_NOTES || "").trim();
+      const baseTopic = topic.customPrompt || topic.title;
+      const prompt = feedback
+        ? `Revise the documentary script for: "${baseTopic}". Apply this user feedback: "${feedback}". Return JSON with { "hook": string, "claims": [{"text": string, "sourceId": "${primarySrcId}", "numbers": string[]}] }. Every claim MUST cite "${primarySrcId}".`
+        : `Write a high-retention documentary script based on: "${baseTopic}". Return JSON with { "hook": string, "claims": [{"text": string, "sourceId": "${primarySrcId}", "numbers": string[]}] }. Every claim MUST cite "${primarySrcId}".`;
       const parsed = await callMultiModelJson({ model, prompt });
       if (parsed?.hook) hook = parsed.hook;
       if (Array.isArray(parsed?.claims) && parsed.claims.length > 0) claims = parsed.claims;

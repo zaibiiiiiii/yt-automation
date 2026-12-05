@@ -2,9 +2,7 @@ name: YouTube Automation Pipeline
 
 on:
   schedule:
-    # Daily analytics + video production at 11:00 UTC
     - cron: "0 11 * * *"
-    # Hourly comment moderation
     - cron: "15 * * * *"
   workflow_dispatch:
     inputs:
@@ -17,11 +15,15 @@ on:
         required: true
         default: "true"
       prompt:
-        description: "Optional custom prompt or narration text"
+        description: "Custom prompt or narration text"
+        required: false
+        default: ""
+      feedback:
+        description: "Optional user feedback to improve previous version"
         required: false
         default: ""
       model:
-        description: "LLM model (gemini-2.5-flash | gemini-2.5-pro | gpt-4o-mini | gpt-4o | deterministic-offline)"
+        description: "LLM model"
         required: false
         default: "gemini-2.5-flash"
       format:
@@ -45,6 +47,7 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
+      FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
       LLM_MODEL: ${{ github.event.inputs.model || 'gemini-2.5-flash' }}
       VIDEO_FORMAT: ${{ github.event.inputs.format || 'both' }}
       TTS_VOICE: ${{ github.event.inputs.voice || 'en-US-AndrewMultilingualNeural' }}
@@ -68,3 +71,12 @@ jobs:
           else
             node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
           fi
+      - name: Save Rendered Videos & Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-videos
+          path: |
+            out/**
+            logs/audit/**
+          if-no-files-found: ignore
