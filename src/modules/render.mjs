@@ -35,70 +35,145 @@ function writeSrt(words, srtPath) {
   fs.writeFileSync(srtPath, lines.join("\n"), "utf8");
 }
 
-async function renderViaFfmpeg({ masterWav, words, durationSec, width, height, outPath }) {
+async function renderCinematicFfmpeg({
+  masterWav,
+  words,
+  visuals,
+  durationSec,
+  width,
+  height,
+  outPath,
+}) {
   const srtPath = outPath.replace(/\.mp4$/, ".srt");
   writeSrt(words || [], srtPath);
-  const dur = Math.max(5, Math.ceil(durationSec || 15));
+  const dur = Math.max(6, Math.ceil(durationSec || 15));
   const srtEsc = srtPath.replace(/\\/g, "/").replace(/:/g, "\\:");
 
-  const args = [];
-  if (fs.existsSync(masterWav)) {
-    args.push(
+  const validImages = (visuals || []).filter((v) => v.file && fs.existsSync(v.file));
+  const clipFiles = [];
+  const tmpDir = path.dirname(outPath);
+
+  if (validImages.length > 0) {
+    const segDur = Math.max(3, dur / validImages.length);
+    const segFrames = Math.ceil(segDur * 30);
+
+    // Build animated Ken Burns clip per image
+    for (let i = 0; i < validImages.length; i++) {
+      const clipPath = path.join(tmpDir, `clip_${width}_${i}.mp4`);
+      const zoomExpr =
+        i % 2 === 0
+          ? `min(zoom+0.0012,1.18)`
+          : `if(lte(zoom,1.0),1.16,max(1.0,zoom-0.0012))`;
+      await execFileAsync("ffmpeg", [
+        "-y",
+        "-loop",
+        "1",
+        "-i",
+        validImages[i].file,
+        "-vf",
+        `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase,crop=${width * 2}:${height * 2},zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${segFrames}:s=${width}x${height}:fps=30,eq=contrast=1.10:brightness=-0.06:saturation=0.90,vignette=PI/4`,
+        "-t",
+        String(segDur.toFixed(2)),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        clipPath,
+      ]);
+      clipFiles.push(clipPath);
+    }
+
+    const concatList = path.join(tmpDir, `concat_${width}.txt`);
+    fs.writeFileSync(
+      concatList,
+      clipFiles.map((f) => `file '${f.replace(/\\/g, "/")}'`).join("\n"),
+      "utf8"
+    );
+
+    const videoTrack = path.join(tmpDir, `vtrack_${width}.mp4`);
+    await execFileAsync("ffmpeg", [
       "-y",
       "-f",
-      "lavfi",
+      "concat",
+      "-safe",
+      "0",
       "-i",
-      `color=c=#0B0E14:s=${width}x${height}:d=${dur}:r=30`,
-      "-i",
-      masterWav,
-      "-vf",
-      `subtitles='${srtEsc}':force_style='FontSize=${width > height ? 22 : 18},PrimaryColour=&H00F4F6FA,OutlineColour=&H0007090D,BorderStyle=3,Outline=2,Alignment=2,MarginV=${width > height ? 40 : 90}'`,
+      concatList,
+      "-t",
+      String(dur),
       "-c:v",
       "libx264",
-      "-crf",
-      "21",
       "-pix_fmt",
       "yuv420p",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "192k",
-      "-shortest",
-      "-movflags",
-      "+faststart",
-      outPath
-    );
-  } else {
-    args.push(
-      "-y",
-      "-f",
-      "lavfi",
-      "-i",
-      `color=c=#0B0E14:s=${width}x${height}:d=${dur}:r=30`,
-      "-f",
-      "lavfi",
-      "-i",
-      `anullsrc=r=44100:cl=stereo:d=${dur}`,
-      "-c:v",
-      "libx264",
-      "-crf",
-      "22",
-      "-pix_fmt",
-      "yuv420p",
-      "-c:a",
-      "aac",
-      "-shortest",
-      "-movflags",
-      "+faststart",
-      outPath
-    );
+      videoTrack,
+    ]);
+
+    const hasVoice = fs.existsSync(masterWav);
+    const args = ["-y", "-i", videoTrack];
+    if (hasVoice) {
+      args.push(
+        "-i",
+        masterWav,
+        "-f",
+        "lavfi",
+        "-i",
+        `sine=f=55:d=${dur}`,
+        "-filter_complex",
+        `[0:v]subtitles='${srtEsc}':force_style='FontSize=${
+          width > height ? 22 : 18
+        },PrimaryColour=&H00F4F6FA,OutlineColour=&H0007090D,BorderStyle=3,Outline=2,Alignment=2,MarginV=${
+          width > height ? 40 : 95
+        }'[v];[2:a]volume=0.14[drone];[1:a][drone]amix=inputs=2:duration=first,loudnorm=I=-14:TP=-1.0:LRA=8[a]`,
+        "-map",
+        "[v]",
+        "-map",
+        "[a]"
+      );
+    } else {
+      args.push(
+        "-f",
+        "lavfi",
+        "-i",
+        `anullsrc=r=44100:cl=stereo:d=${dur}`,
+        "-vf",
+        `subtitles='${srtEsc}':force_style='FontSize=${width > height ? 22 : 18},Alignment=2'`
+      );
+    }
+    args.push("-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", outPath);
+    await execFileAsync("ffmpeg", args);
+
+    for (const f of [...clipFiles, concatList, videoTrack]) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
+    return;
   }
-  await execFileAsync("ffmpeg", args);
+
+  // Fallback if no images downloaded
+  await execFileAsync("ffmpeg", [
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    `color=c=#0B0E14:s=${width}x${height}:d=${dur}:r=30`,
+    "-i",
+    masterWav,
+    "-vf",
+    `subtitles='${srtEsc}':force_style='FontSize=${width > height ? 22 : 18},Alignment=2'`,
+    "-c:v",
+    "libx264",
+    "-crf",
+    "21",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-shortest",
+    "-movflags",
+    "+faststart",
+    outPath,
+  ]);
 }
 
-/**
- * Render 9:16 + 16:9 MP4 videos (uses Remotion if available, otherwise FFmpeg documentary renderer).
- */
 export async function renderBothFormats(
   { videoId, scriptObj, voiceResult, visuals },
   { dryRun = false } = {}
@@ -116,20 +191,21 @@ export async function renderBothFormats(
     return { hash, out9x16: cache[hash].out9x16, out16x9: cache[hash].out16x9, cached: true };
   }
 
-  // Always render real MP4s in CI/local even during dryRun (dryRun only skips YouTube upload)
   const hasFfmpeg = await execFileAsync("ffmpeg", ["-version"]).then(() => true).catch(() => false);
   if (hasFfmpeg) {
-    await renderViaFfmpeg({
+    await renderCinematicFfmpeg({
       masterWav: voiceResult.masterWav,
       words: voiceResult.words,
+      visuals,
       durationSec: voiceResult.durationSec,
       width: 1080,
       height: 1920,
       outPath: out9x16,
     });
-    await renderViaFfmpeg({
+    await renderCinematicFfmpeg({
       masterWav: voiceResult.masterWav,
       words: voiceResult.words,
+      visuals,
       durationSec: voiceResult.durationSec,
       width: 1920,
       height: 1080,

@@ -63,7 +63,7 @@ async function runProduce({ dryRun }) {
 
   const scriptObj = await generateSourcedScript(topic, videoId);
   const voiceResult = await generateVoice(scriptObj, { dryRun });
-  const visuals = loadOrCreateManifest(videoId, { dryRun });
+  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title });
   const renderResult = await renderBothFormats(
     { videoId, scriptObj, voiceResult, visuals },
     { dryRun }
