@@ -1,0 +1,26 @@
+{
+  "nicheKeywords": ["history", "geopolitics", "finance", "technology", "crisis", "collapse", "war", "ai", "market"],
+  "rssFeeds": [
+    "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"
+  ],
+  "subreddits": ["worldnews", "history", "technology", "economics"],
+  "youtubeRegion": "US",
+  "bufferDays": 14,
+  "dailyUploadCap": 2,
+  "youtubeDailyQuotaLimit": 10000,
+  "uploadQuotaCost": 1600,
+  "maxDailyReplies": 15,
+  "qa": {
+    "minLufs": -15.0,
+    "maxLufs": -13.0,
+    "maxSilenceSec": 0.6,
+    "maxBlackFrameSec": 0.25
+  },
+  "killSwitch": {
+    "maxQaFailStreak": 3,
+    "maxApiErrorStreak": 5,
+    "minAvgRetentionPct": 25.0
+  },
+  "defaultBestHoursUtc": [14, 17, 20]
+}

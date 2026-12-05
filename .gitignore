@@ -1,0 +1,11 @@
+.env
+.env.*
+node_modules/
+out/
+work/
+logs/
+state/
+queue/
+*.mp4
+*.wav
+*.mp3

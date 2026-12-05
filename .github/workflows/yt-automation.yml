@@ -1,0 +1,49 @@
+name: YouTube Automation Pipeline
+
+on:
+  schedule:
+    # Daily analytics + video production at 11:00 UTC
+    - cron: "0 11 * * *"
+    # Hourly comment moderation
+    - cron: "15 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Pipeline mode (produce | moderate | analytics | full)"
+        required: true
+        default: "full"
+      dry_run:
+        description: "Run without live uploads/API mutations"
+        required: true
+        default: "true"
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      YT_CHANNEL_ID: ${{ secrets.YT_CHANNEL_ID }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg & edge-tts
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install edge-tts
+      - name: Run Scheduled Automation
+        working-directory: yt-automation
+        run: |
+          if [ "${{ github.event.schedule }}" = "15 * * * *" ]; then
+            node src/cli.mjs --mode=moderate
+          else
+            node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
+          fi

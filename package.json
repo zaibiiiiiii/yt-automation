@@ -1,0 +1,17 @@
+{
+  "name": "yt-automation",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Scheduled YouTube automation pipeline with Remotion, FFmpeg, QA gates, kill switch, and analytics feedback loop",
+  "scripts": {
+    "produce": "node src/cli.mjs --mode=produce",
+    "moderate": "node src/cli.mjs --mode=moderate",
+    "analytics": "node src/cli.mjs --mode=analytics",
+    "full": "node src/cli.mjs --mode=full",
+    "dry-run": "node src/cli.mjs --mode=full --dry-run",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

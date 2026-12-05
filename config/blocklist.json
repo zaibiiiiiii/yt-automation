@@ -1,0 +1,13 @@
+{
+  "blockedTerms": [
+    "self-harm",
+    "suicide",
+    "csam",
+    "doxxing",
+    "celebrity gossip",
+    "clickbait giveaway"
+  ],
+  "blockedDomains": [
+    "spam.example.com"
+  ]
+}
