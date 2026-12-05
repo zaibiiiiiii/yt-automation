@@ -38,6 +38,8 @@ on:
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
       YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
@@ -70,6 +72,15 @@ jobs:
             node src/cli.mjs --mode=moderate
           else
             node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
+          fi
+      - name: Publish Raw MP4s to Private Release for In-App Video Player
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          MP4S=$(find out -name "*.mp4" 2>/dev/null || true)
+          if [ -n "$MP4S" ]; then
+            gh release create "run-${{ github.run_id }}" $MP4S --prerelease --title "Run ${{ github.run_id }}" --notes "Automated render" || true
           fi
       - name: Save Rendered Videos & Logs
         if: always()

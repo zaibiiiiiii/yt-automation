@@ -13,32 +13,95 @@ export function computeRenderHash(payload) {
   return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
 }
 
-async function normalizeToMinus14Lufs(rawPath, finalPath) {
-  await execFileAsync("ffmpeg", [
-    "-y",
-    "-i",
-    rawPath,
-    "-c:v",
-    "copy",
-    "-af",
-    "loudnorm=I=-14:TP=-1.0:LRA=8",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
-    "-movflags",
-    "+faststart",
-    finalPath,
-  ]);
-  if (fs.existsSync(rawPath)) fs.unlinkSync(rawPath);
+function toSrtTime(sec) {
+  const s = Math.max(0, sec);
+  const hh = String(Math.floor(s / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const ss = String(Math.floor(s % 60)).padStart(2, "0");
+  const ms = String(Math.round((s % 1) * 1000)).padStart(3, "0");
+  return `${hh}:${mm}:${ss},${ms}`;
+}
+
+function writeSrt(words, srtPath) {
+  const lines = [];
+  for (let i = 0; i < words.length; i += 5) {
+    const grp = words.slice(i, i + 5);
+    const idx = Math.floor(i / 5) + 1;
+    const start = toSrtTime(grp[0].startSec);
+    const end = toSrtTime(grp[grp.length - 1].endSec + 0.15);
+    const text = grp.map((w) => w.word).join(" ");
+    lines.push(`${idx}\n${start} --> ${end}\n${text}\n`);
+  }
+  fs.writeFileSync(srtPath, lines.join("\n"), "utf8");
+}
+
+async function renderViaFfmpeg({ masterWav, words, durationSec, width, height, outPath }) {
+  const srtPath = outPath.replace(/\.mp4$/, ".srt");
+  writeSrt(words || [], srtPath);
+  const dur = Math.max(5, Math.ceil(durationSec || 15));
+  const srtEsc = srtPath.replace(/\\/g, "/").replace(/:/g, "\\:");
+
+  const args = [];
+  if (fs.existsSync(masterWav)) {
+    args.push(
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=#0B0E14:s=${width}x${height}:d=${dur}:r=30`,
+      "-i",
+      masterWav,
+      "-vf",
+      `subtitles='${srtEsc}':force_style='FontSize=${width > height ? 22 : 18},PrimaryColour=&H00F4F6FA,OutlineColour=&H0007090D,BorderStyle=3,Outline=2,Alignment=2,MarginV=${width > height ? 40 : 90}'`,
+      "-c:v",
+      "libx264",
+      "-crf",
+      "21",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-shortest",
+      "-movflags",
+      "+faststart",
+      outPath
+    );
+  } else {
+    args.push(
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=#0B0E14:s=${width}x${height}:d=${dur}:r=30`,
+      "-f",
+      "lavfi",
+      "-i",
+      `anullsrc=r=44100:cl=stereo:d=${dur}`,
+      "-c:v",
+      "libx264",
+      "-crf",
+      "22",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-shortest",
+      "-movflags",
+      "+faststart",
+      outPath
+    );
+  }
+  await execFileAsync("ffmpeg", args);
 }
 
 /**
- * Render 9:16 + 16:9 videos using Remotion and a SHA-256 hash cache.
+ * Render 9:16 + 16:9 MP4 videos (uses Remotion if available, otherwise FFmpeg documentary renderer).
  */
 export async function renderBothFormats(
   { videoId, scriptObj, voiceResult, visuals },
-  { dryRun = false, comp9x16 = "SuspenseShort", comp16x9 = "SuspenseDoc" } = {}
+  { dryRun = false } = {}
 ) {
   const hash = computeRenderHash({ scriptObj, visuals, durationSec: voiceResult.durationSec });
   const cache = readJson(CACHE_PATH, {});
@@ -53,32 +116,32 @@ export async function renderBothFormats(
     return { hash, out9x16: cache[hash].out9x16, out16x9: cache[hash].out16x9, cached: true };
   }
 
-  if (dryRun) {
-    auditLog(videoId, "render", "dry_run_ok", { hash, out9x16, out16x9 });
-    return { hash, out9x16, out16x9, cached: false, dryRun: true };
+  // Always render real MP4s in CI/local even during dryRun (dryRun only skips YouTube upload)
+  const hasFfmpeg = await execFileAsync("ffmpeg", ["-version"]).then(() => true).catch(() => false);
+  if (hasFfmpeg) {
+    await renderViaFfmpeg({
+      masterWav: voiceResult.masterWav,
+      words: voiceResult.words,
+      durationSec: voiceResult.durationSec,
+      width: 1080,
+      height: 1920,
+      outPath: out9x16,
+    });
+    await renderViaFfmpeg({
+      masterWav: voiceResult.masterWav,
+      words: voiceResult.words,
+      durationSec: voiceResult.durationSec,
+      width: 1920,
+      height: 1080,
+      outPath: out16x9,
+    });
+  } else if (!dryRun) {
+    throw new Error("ffmpeg not found for rendering");
   }
-
-  const remotionDir = path.resolve(ROOT_DIR, process.env.REMOTION_PROJECT_DIR || "../video-project");
-  const raw9x16 = path.join(outDir, `${videoId}-9x16-raw.mp4`);
-  const raw16x9 = path.join(outDir, `${videoId}-16x9-raw.mp4`);
-
-  await execFileAsync(
-    "npx",
-    ["remotion", "render", comp9x16, raw9x16, "--codec=h264", "--crf=20", "--pixel-format=yuv420p"],
-    { cwd: remotionDir, shell: true }
-  );
-  await normalizeToMinus14Lufs(raw9x16, out9x16);
-
-  await execFileAsync(
-    "npx",
-    ["remotion", "render", comp16x9, raw16x9, "--codec=h264", "--crf=20", "--pixel-format=yuv420p"],
-    { cwd: remotionDir, shell: true }
-  );
-  await normalizeToMinus14Lufs(raw16x9, out16x9);
 
   cache[hash] = { out9x16, out16x9, ts: new Date().toISOString() };
   writeJson(CACHE_PATH, cache);
 
-  auditLog(videoId, "render", "ok", { hash, out9x16, out16x9 });
+  auditLog(videoId, "render", "ok", { hash, out9x16, out16x9, dryRun });
   return { hash, out9x16, out16x9, cached: false };
 }

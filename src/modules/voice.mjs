@@ -18,17 +18,6 @@ export async function generateVoice(scriptObj, { dryRun = false } = {}) {
   const masterWav = path.join(workDir, "voice_master.wav");
   const wordsJson = path.join(workDir, "words.json");
 
-  if (dryRun) {
-    const words = scriptObj.fullNarration.split(/\s+/).map((w, i) => ({
-      word: w,
-      startSec: Number((i * 0.4).toFixed(3)),
-      endSec: Number(((i + 1) * 0.4).toFixed(3)),
-    }));
-    fs.writeFileSync(wordsJson, JSON.stringify(words, null, 2));
-    auditLog(scriptObj.videoId, "voice", "dry_run_ok", { wordCount: words.length });
-    return { masterWav, wordsJson, words, durationSec: words.length * 0.4 };
-  }
-
   const voiceName = process.env.TTS_VOICE || "en-US-AndrewMultilingualNeural";
   const pyScript = `
 import asyncio, json, edge_tts
@@ -47,29 +36,38 @@ async def run():
     open(${JSON.stringify(wordsJson)}, "w", encoding="utf-8").write(json.dumps(words, indent=2))
 asyncio.run(run())
 `;
-  await execFileAsync("python", ["-c", pyScript]);
-
-  await execFileAsync("ffmpeg", [
-    "-y",
-    "-i",
-    rawMp3,
-    "-af",
-    "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,areverse,highpass=f=80,loudnorm=I=-14:TP=-1.0:LRA=8",
-    masterWav,
-  ]);
-
-  const { stdout: durOut } = await execFileAsync("ffprobe", [
-    "-v",
-    "error",
-    "-show_entries",
-    "format=duration",
-    "-of",
-    "default=noprint_wrappers=1:nokey=1",
-    masterWav,
-  ]);
-  const durationSec = Number(durOut.trim()) || 20;
-  const words = JSON.parse(fs.readFileSync(wordsJson, "utf8"));
-
-  auditLog(scriptObj.videoId, "voice", "ok", { durationSec, wordCount: words.length });
-  return { masterWav, wordsJson, words, durationSec };
+  try {
+    await execFileAsync("python", ["-c", pyScript]);
+    await execFileAsync("ffmpeg", [
+      "-y",
+      "-i",
+      rawMp3,
+      "-af",
+      "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,areverse,highpass=f=80,loudnorm=I=-14:TP=-1.0:LRA=8",
+      masterWav,
+    ]);
+    const { stdout: durOut } = await execFileAsync("ffprobe", [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-of",
+      "default=noprint_wrappers=1:nokey=1",
+      masterWav,
+    ]);
+    const durationSec = Number(durOut.trim()) || 20;
+    const words = JSON.parse(fs.readFileSync(wordsJson, "utf8"));
+    auditLog(scriptObj.videoId, "voice", "ok", { durationSec, wordCount: words.length });
+    return { masterWav, wordsJson, words, durationSec };
+  } catch (err) {
+    if (!dryRun) throw err;
+    const words = scriptObj.fullNarration.split(/\s+/).map((w, i) => ({
+      word: w,
+      startSec: Number((i * 0.4).toFixed(3)),
+      endSec: Number(((i + 1) * 0.4).toFixed(3)),
+    }));
+    fs.writeFileSync(wordsJson, JSON.stringify(words, null, 2));
+    auditLog(scriptObj.videoId, "voice", "dry_run_fallback", { wordCount: words.length });
+    return { masterWav, wordsJson, words, durationSec: words.length * 0.4 };
+  }
 }
