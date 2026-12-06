@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { auditLog } from "../core/audit.mjs";
@@ -6,6 +7,15 @@ import { getSettings } from "../core/env.mjs";
 import { recordQaResult } from "../core/guardrails.mjs";
 
 const execFileAsync = promisify(execFile);
+
+async function probeDuration(file) {
+  const { stdout } = await execFileAsync("ffprobe", [
+    "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", file,
+  ]);
+  const duration = Number(stdout.trim());
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error(`Could not read media duration for ${file}`);
+  return duration;
+}
 
 function extractNumbers(text) {
   return (String(text || "").match(/\b\d+(?:[.,]\d+)?\b/g) || []).sort();
@@ -43,8 +53,12 @@ export async function runQaChecks({ videoId, videoPath, videoPaths, voiceWav, sc
   const perFile = {};
   let maxSilence = 0;
 
-  if (!dryRun) {
-    if (voiceWav) {
+  let expectedDuration = null;
+  if (voiceWav) {
+    if (!fs.existsSync(voiceWav)) {
+      failures.push("Voice master file is missing");
+    } else {
+      expectedDuration = Math.max(10, Math.ceil(await probeDuration(voiceWav)));
       const silErr = await ffmpegStderr(["-i", voiceWav, "-af", `silencedetect=n=-45dB:d=${qaCfg.maxSilenceSec ?? 0.6}`, "-f", "null", "-"]);
       const silMatches = [...silErr.matchAll(/silence_duration:\s*([\d.]+)/g)];
       if (silMatches.length > 0) {
@@ -52,24 +66,32 @@ export async function runQaChecks({ videoId, videoPath, videoPaths, voiceWav, sc
         failures.push(`Silence gap in narration (${maxSilence}s > ${qaCfg.maxSilenceSec ?? 0.6}s)`);
       }
     }
-    for (const file of targets) {
-      const label = path.basename(file);
-      const lnErr = await ffmpegStderr(["-i", file, "-af", "loudnorm=I=-14:TP=-1.0:LRA=8:print_format=json", "-f", "null", "-"]);
-      const m = lnErr.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/);
-      let lufs = null;
-      if (m) {
-        lufs = Number(JSON.parse(m[0]).input_i);
-        if (lufs < (qaCfg.minLufs ?? -15) || lufs > (qaCfg.maxLufs ?? -13)) {
-          failures.push(`${label}: loudness ${lufs} LUFS outside [${qaCfg.minLufs}, ${qaCfg.maxLufs}]`);
-        }
-      } else {
-        failures.push(`${label}: could not measure LUFS loudness`);
-      }
-      const blkErr = await ffmpegStderr(["-i", file, "-vf", `blackdetect=d=${qaCfg.maxBlackFrameSec ?? 0.25}:pix_th=0.10`, "-f", "null", "-"]);
-      const blackFrames = [...blkErr.matchAll(/black_duration:\s*([\d.]+)/g)].length;
-      if (blackFrames > 0) failures.push(`${label}: ${blackFrames} black-frame segment(s)`);
-      perFile[label] = { lufs, blackFrames };
+  }
+  for (const file of targets) {
+    const label = path.basename(file);
+    if (!fs.existsSync(file)) {
+      failures.push(`${label}: rendered file is missing`);
+      continue;
     }
+    const duration = await probeDuration(file);
+    if (expectedDuration !== null && Math.abs(duration - expectedDuration) > 1.5) {
+      failures.push(`${label}: duration ${duration.toFixed(2)}s does not match expected ${expectedDuration}s`);
+    }
+    const lnErr = await ffmpegStderr(["-i", file, "-af", "loudnorm=I=-14:TP=-1.0:LRA=8:print_format=json", "-f", "null", "-"]);
+    const m = lnErr.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/);
+    let lufs = null;
+    if (m) {
+      lufs = Number(JSON.parse(m[0]).input_i);
+      if (lufs < (qaCfg.minLufs ?? -15) || lufs > (qaCfg.maxLufs ?? -13)) {
+        failures.push(`${label}: loudness ${lufs} LUFS outside [${qaCfg.minLufs}, ${qaCfg.maxLufs}]`);
+      }
+    } else {
+      failures.push(`${label}: could not measure LUFS loudness`);
+    }
+    const blkErr = await ffmpegStderr(["-i", file, "-vf", `blackdetect=d=${qaCfg.maxBlackFrameSec ?? 0.25}:pix_th=0.10`, "-f", "null", "-"]);
+    const blackFrames = [...blkErr.matchAll(/black_duration:\s*([\d.]+)/g)].length;
+    if (blackFrames > 0) failures.push(`${label}: ${blackFrames} black-frame segment(s)`);
+    perFile[label] = { duration, lufs, blackFrames };
   }
 
   const passed = failures.length === 0;

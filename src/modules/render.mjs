@@ -77,7 +77,7 @@ function timeStoryboard(scenes, durationSec, { words = [], hook = "" } = {}) {
 }
 
 async function renderComposition({ projectDir, composition, outPath, propsPath, width, height, durationFrames }) {
-  const args = ["remotion", "render", "src/index.ts", composition, outPath, "--props", propsPath, "--width", String(width), "--height", String(height), "--duration-in-frames", String(durationFrames), "--codec", "h264", "--crf", "18", "--pixel-format", "yuv420p", "--log", "error"];
+  const args = ["remotion", "render", "src/index.ts", composition, outPath, "--props", propsPath, "--width", String(width), "--height", String(height), "--duration", String(durationFrames), "--codec", "h264", "--crf", "18", "--pixel-format", "yuv420p", "--log", "error"];
   const command = process.platform === "win32" ? "npx.cmd" : "npx";
   await execFileAsync(command, args, { cwd: projectDir, maxBuffer: 8 * 1024 * 1024, timeout: 30 * 60 * 1000 });
 }
