@@ -15,4 +15,5 @@ jobs:
           cache-dependency-path: video-project/package-lock.json
       - run: npm test
       - run: npm ci --prefix video-project
-      - run: npx tsc --noEmit -p video-project
+      - run: npx tsc --noEmit
+        working-directory: video-project
