@@ -24,6 +24,23 @@ function parseArgs(argv) {
   };
 }
 
+function getPromptTopic(prompt) {
+  const explicitHeading = prompt.match(
+    /^\s*(?:#{1,6}\s*)?(?:(?:AI\s+)?MASTER\s+PROMPT|TOPIC|SUBJECT|VIDEO IDEA|NICHE)\s*[:—-]\s*(.{3,120})\s*$/im
+  );
+  if (explicitHeading?.[1]) return explicitHeading[1].trim();
+
+  const firstLine = prompt.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "";
+  const conciseFirstLine = firstLine
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^(?:create|write|make)\s+(?:an?\s+)?(?:video|story|documentary)\s+(?:about|on)\s+/i, "")
+    .trim();
+  if (conciseFirstLine.length >= 8 && conciseFirstLine.length <= 120 && !/^(act as|your task is|instructions?\b)/i.test(conciseFirstLine)) {
+    return conciseFirstLine;
+  }
+  return null;
+}
+
 async function runProduce({ dryRun }) {
   const ks = checkKillSwitch();
   if (ks.tripped) {
@@ -41,13 +58,25 @@ async function runProduce({ dryRun }) {
   const customPrompt = (process.env.CUSTOM_PROMPT || "").trim();
   let topic;
   if (customPrompt) {
+    const editorialBrief = customPrompt.length > 180 ? customPrompt : "";
+    const title = editorialBrief ? getPromptTopic(customPrompt) : customPrompt;
+    if (editorialBrief && !title) {
+      throw new Error("This looks like a long editorial brief but has no short topic heading. Start it with ‘Topic: …’ or ‘AI MASTER PROMPT: …’ so the video can be researched.");
+    }
+    const briefLower = customPrompt.toLowerCase();
+    const researchTerms = [
+      "ancient civilizations", "climate change", "drought", "collapse", "empire",
+      "migration", "little ice age", "medieval climate anomaly", "agriculture",
+    ].filter((term) => briefLower.includes(term)).slice(0, 5);
     topic = {
       id: `prompt:${crypto.createHash("sha1").update(customPrompt).digest("hex").slice(0, 12)}`,
-      title: customPrompt.slice(0, 95),
+      title: title.slice(0, 120),
+      researchQuery: editorialBrief ? [title, ...researchTerms].join(" ") : title,
+      editorialBrief,
       url: "https://yt-automation-ui.vercel.app",
       source: "web_ui_prompt",
       sources: ["web_ui_prompt"],
-      customPrompt,
+      customPrompt: editorialBrief ? "" : customPrompt,
     };
   } else {
     const candidates = await scoutTopics({ dryRun });
