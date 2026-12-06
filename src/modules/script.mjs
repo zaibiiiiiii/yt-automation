@@ -123,7 +123,7 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
     return scriptObj;
   }
   const usable = sources.filter((source) => source.evidence);
-  if (!usable.length) throw new Error(`Could not retrieve readable source material for “${topic.title}”; no researched video was generated.`);
+  if (!usable.length && !creativeRequested) throw new Error(`Could not retrieve readable source material for “${topic.title}”; no researched video was generated.`);
 
   const sourcePacket = usable.map((source) => `${source.id} | ${source.title} | ${source.url}\n${source.evidence}`).join("\n\n--- SOURCE ---\n\n");
   const instruction = (process.env.FEEDBACK_NOTES || "").trim();
