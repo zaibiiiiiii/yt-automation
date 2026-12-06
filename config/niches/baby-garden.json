@@ -1,0 +1,12 @@
+{
+  "id": "baby-garden",
+  "label": "Gentle preschool learning story",
+  "tone": "warm, reassuring, playful, concrete, and simple enough for toddlers; short sentences and gentle repetition",
+  "targetSeconds": [45, 65],
+  "sceneRange": [6, 7],
+  "hookStyles": ["gentle question", "a tiny discovery", "a friendly greeting", "a simple color surprise"],
+  "avoid": ["scary", "danger", "threat", "in this video", "welcome back", "loud", "shocking"],
+  "musicMood": "gentle-piano",
+  "brandLabel": "Luna's Little World",
+  "madeForKids": true
+}

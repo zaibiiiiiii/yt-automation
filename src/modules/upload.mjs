@@ -112,7 +112,7 @@ export async function uploadVideo(
     status: {
       privacyStatus: "private",
       publishAt,
-      selfDeclaredMadeForKids: false,
+      selfDeclaredMadeForKids: Boolean(getNicheProfile().madeForKids),
       containsSyntheticMedia: true,
     },
   };

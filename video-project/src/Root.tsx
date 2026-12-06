@@ -4,6 +4,7 @@ import { EPISODE } from "./episode";
 import { HITLER_CH1_DURATION_SEC, HitlerCh1 } from "./HitlerCh1";
 import { SuspenseDoc } from "./SuspenseDoc";
 import { AutoVideo, type AutoVideoProps } from "./AutoVideo";
+import { BabyGarden } from "./BabyGarden";
 
 export const RemotionRoot: React.FC = () => {
   const shortDurationInFrames = Math.round(EPISODE.durationSec * EPISODE.fps);
@@ -64,6 +65,15 @@ export const RemotionRoot: React.FC = () => {
         width={1920}
         height={1080}
         defaultProps={{ title: "Documentary", hook: "", scenes: [], words: [], voiceFile: "", vertical: false, brandLabel: "", musicFile: undefined }}
+      />
+      <Composition
+        id="BabyGardenWide"
+        component={BabyGarden}
+        durationInFrames={1800}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{ durationSec: 60, sceneEnds: [8, 17, 27, 36, 45, 60], captions: [], voiceFile: "", musicFile: "" }}
       />
     </>
   );
