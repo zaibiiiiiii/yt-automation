@@ -41,7 +41,7 @@ const Scene: React.FC<{ scene: AutoVideoScene; hook: string; vertical: boolean; 
   const drift = Math.sin(frame / 48) * (vertical ? 14 : 9);
   const isHookScene = scene.startSec < 4;
   return (
-    <AbsoluteFill style={{ backgroundColor: "#080b12", opacity: enter, overflow: "hidden" }}>
+    <AbsoluteFill style={{ backgroundColor: "#080b12", overflow: "hidden" }}>
       {scene.kind === "video" && scene.file ? (
         <OffthreadVideo src={staticFile(scene.file)} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${scale}) translateX(${drift}px)` }} />
       ) : scene.kind === "image" && scene.file ? (
