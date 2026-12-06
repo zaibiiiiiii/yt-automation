@@ -47,8 +47,8 @@ async function researchArticle(source) {
 
 async function callMultiModelJson({ model, prompt }) {
   if (model.startsWith("gemini") && process.env.GEMINI_API_KEY) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${process.env.GEMINI_API_KEY}`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } }),
       signal: AbortSignal.timeout(60_000),
     });

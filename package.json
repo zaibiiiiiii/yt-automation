@@ -8,6 +8,7 @@
     "moderate": "node src/cli.mjs --mode=moderate",
     "analytics": "node src/cli.mjs --mode=analytics",
     "full": "node src/cli.mjs --mode=full",
+    "reset-guardrails": "node src/cli.mjs --mode=reset",
     "dry-run": "node src/cli.mjs --mode=full --dry-run",
     "test": "node --test tests/*.test.mjs"
   },

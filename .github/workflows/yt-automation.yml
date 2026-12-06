@@ -27,9 +27,9 @@ on:
         required: false
         default: "gemini-2.5-flash"
       format:
-        description: "Video format (both | 9x16 | 16x9)"
+        description: "Video format (9x16 | 16x9 | both). Only the vertical file is uploaded."
         required: false
-        default: "both"
+        default: "9x16"
       voice:
         description: "edge-tts voice name"
         required: false
@@ -55,7 +55,7 @@ jobs:
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
       LLM_MODEL: ${{ github.event.inputs.model || 'gemini-2.5-flash' }}
-      VIDEO_FORMAT: ${{ github.event.inputs.format || 'both' }}
+      VIDEO_FORMAT: ${{ github.event.inputs.format || '9x16' }}
       TTS_VOICE: ${{ github.event.inputs.voice || 'en-US-AndrewMultilingualNeural' }}
     steps:
       - uses: actions/checkout@v4

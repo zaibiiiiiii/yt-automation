@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { auditLog } from "./core/audit.mjs";
 import { loadDotEnv } from "./core/env.mjs";
-import { canUploadToday, checkKillSwitch } from "./core/guardrails.mjs";
+import { canUploadToday, checkKillSwitch, resetGuardrails } from "./core/guardrails.mjs";
 import { runAnalyticsFeedback } from "./modules/analytics.mjs";
 import { moderateComments } from "./modules/moderate.mjs";
 import { runQaChecks } from "./modules/qa.mjs";
@@ -104,16 +104,18 @@ async function runProduce({ dryRun }) {
 
   const scriptObj = await generateSourcedScript(topic, videoId);
   const voiceResult = await generateVoice(scriptObj, { dryRun });
-  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes });
+  const format = process.env.VIDEO_FORMAT || "9x16";
+  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes, orientation: format === "9x16" ? "portrait" : "landscape" });
   const renderResult = await renderBothFormats(
-    { videoId, scriptObj, voiceResult, visuals, format: process.env.VIDEO_FORMAT || "both" },
+    { videoId, scriptObj, voiceResult, visuals, format },
     { dryRun }
   );
 
   await runQaChecks(
     {
       videoId,
-      videoPath: renderResult.out9x16 || renderResult.out16x9,
+      videoPaths: [renderResult.out9x16, renderResult.out16x9].filter(Boolean),
+      voiceWav: voiceResult.masterWav,
       scriptObj,
       words: voiceResult.words,
     },
@@ -142,6 +144,11 @@ async function runProduce({ dryRun }) {
 
 async function main() {
   const { mode, dryRun } = parseArgs(process.argv.slice(2));
+  if (mode === "reset") {
+    const state = resetGuardrails({ clearStrikes: process.argv.includes("--clear-strikes") });
+    console.log("[RESET] Guardrail streaks cleared:", JSON.stringify(state));
+    return;
+  }
   console.log(`[YT-AUTOMATION] mode=${mode} dryRun=${dryRun}`);
 
   if (mode === "analytics" || mode === "full") {
