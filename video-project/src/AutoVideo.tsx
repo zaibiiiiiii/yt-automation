@@ -29,6 +29,7 @@ export type AutoVideoProps = {
   voiceFile?: string;
   vertical: boolean;
   brandLabel?: string;
+  musicFile?: string;
 };
 
 const Scene: React.FC<{ scene: AutoVideoScene; hook: string; vertical: boolean; brandLabel?: string }> = ({ scene, hook, vertical, brandLabel }) => {
@@ -82,14 +83,26 @@ const Captions: React.FC<{ words: AutoVideoWord[]; vertical: boolean }> = ({ wor
   return <div style={{ position: "absolute", bottom: vertical ? 365 : 188, left: vertical ? 64 : 180, right: vertical ? 64 : 180, display: "flex", justifyContent: "center", flexWrap: "wrap", gap: vertical ? "8px 12px" : "6px 10px", fontFamily: "Arial,sans-serif", fontSize: vertical ? 44 : 38, fontWeight: 900, lineHeight: 1.08, textAlign: "center", textShadow: "0 3px 18px #000" }}>{chunk.map((word, index) => <span key={`${start + index}-${word.word}`} style={{ color: start + index === active ? "#e6b256" : "white", background: "rgba(3,6,11,.58)", padding: "4px 9px", borderRadius: 5 }}>{word.word}</span>)}</div>;
 };
 
-export const AutoVideo: React.FC<AutoVideoProps> = ({ title, hook, scenes, words, voiceFile, vertical, brandLabel }) => {
+/** Music volume that dips while the narrator speaks and recovers in the gaps (smooth, no pumping). */
+export const duckedVolume = (words: AutoVideoWord[], fps: number, base: number, duck = 0.3) => (frame: number) => {
+  const t = frame / fps;
+  let dist = Infinity;
+  for (const w of words) {
+    if (t >= w.startSec && t <= w.endSec) { dist = 0; break; }
+    dist = Math.min(dist, t < w.startSec ? w.startSec - t : t - w.endSec);
+    if (w.startSec - t > 1) break;
+  }
+  return base * interpolate(dist, [0, 0.45], [duck, 1], { extrapolateRight: "clamp" });
+};
+
+export const AutoVideo: React.FC<AutoVideoProps> = ({ title, hook, scenes, words, voiceFile, vertical, brandLabel, musicFile }) => {
   const { fps } = useVideoConfig();
   return <AbsoluteFill style={{ backgroundColor: "#070a10" }}>
     {scenes.map((scene) => <Sequence key={scene.id} from={Math.round(scene.startSec * fps)} durationInFrames={Math.max(1, Math.round((scene.endSec - scene.startSec) * fps))}><Scene scene={scene} hook={hook} vertical={vertical} brandLabel={brandLabel} /></Sequence>)}
     <Captions words={words} vertical={vertical} />
     {!scenes[0]?.overlayText && <div style={{ position: "absolute", top: 36, right: 50, color: "rgba(255,255,255,.5)", fontSize: 16, fontFamily: "Arial,sans-serif" }}>{title}</div>}
     {voiceFile && <Audio src={staticFile(voiceFile)} volume={1} />}
-    <Audio src={staticFile("audio/drone.wav")} volume={0.16} loop />
+    <Audio src={staticFile(musicFile || "audio/drone.wav")} volume={duckedVolume(words, fps, 0.28)} loop />
     {scenes.slice(1).map((scene) => <Sequence key={`impact-${scene.id}`} from={Math.max(0, Math.round((scene.startSec - 0.12) * fps))} durationInFrames={Math.round(0.8 * fps)}><Audio src={staticFile("audio/hit.wav")} volume={0.18} /></Sequence>)}
     {scenes.length > 2 && <Sequence from={Math.round(scenes[Math.floor(scenes.length * 0.72)].startSec * fps)} durationInFrames={Math.round(2.4 * fps)}><Audio src={staticFile("audio/riser.wav")} volume={0.14} /></Sequence>}
   </AbsoluteFill>;

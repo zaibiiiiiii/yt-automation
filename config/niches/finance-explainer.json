@@ -1,0 +1,11 @@
+{
+  "id": "finance-explainer",
+  "label": "Finance & economics explainer",
+  "tone": "sharp, analytical, jargon-free; explain mechanisms with one concrete example; no investment advice or price predictions",
+  "targetSeconds": [50, 80],
+  "sceneRange": [6, 9],
+  "hookStyles": ["surprising number", "who loses and who wins", "the hidden mechanism", "contrarian claim"],
+  "avoid": ["guaranteed", "get rich", "financial advice", "in this video", "to the moon"],
+  "musicMood": "tense-electronic",
+  "brandLabel": ""
+}

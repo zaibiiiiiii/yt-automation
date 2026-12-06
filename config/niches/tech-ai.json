@@ -1,0 +1,11 @@
+{
+  "id": "tech-ai",
+  "label": "Tech & AI news explainer",
+  "tone": "fast, precise, skeptical of hype; say what it does, who it affects, what is still unproven",
+  "targetSeconds": [40, 70],
+  "sceneRange": [6, 9],
+  "hookStyles": ["what just changed", "the catch nobody mentions", "surprising number", "who this affects"],
+  "avoid": ["revolutionary", "game changer", "mind-blowing", "in this video", "buckle up"],
+  "musicMood": "modern-electronic",
+  "brandLabel": ""
+}

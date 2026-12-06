@@ -54,7 +54,7 @@ export const RemotionRoot: React.FC = () => {
         fps={30}
         width={1080}
         height={1920}
-        defaultProps={{ title: "Documentary", hook: "", scenes: [], words: [], voiceFile: "", vertical: true, brandLabel: "" }}
+        defaultProps={{ title: "Documentary", hook: "", scenes: [], words: [], voiceFile: "", vertical: true, brandLabel: "", musicFile: undefined }}
       />
       <Composition<any, AutoVideoProps>
         id="AutoVideoWide"
@@ -63,7 +63,7 @@ export const RemotionRoot: React.FC = () => {
         fps={30}
         width={1920}
         height={1080}
-        defaultProps={{ title: "Documentary", hook: "", scenes: [], words: [], voiceFile: "", vertical: false, brandLabel: "" }}
+        defaultProps={{ title: "Documentary", hook: "", scenes: [], words: [], voiceFile: "", vertical: false, brandLabel: "", musicFile: undefined }}
       />
     </>
   );

@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { auditLog } from "../core/audit.mjs";
 import { ROOT_DIR, readJson, writeJson } from "../core/env.mjs";
+import { getNicheProfile } from "../core/niche.mjs";
 
 const execFileAsync = promisify(execFile);
 const CACHE_PATH = "state/render_cache.json";
@@ -115,7 +116,7 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const narratedScenes = copiedScenes.map((scene) => ({ ...scene, narration: narrationById.get(scene.id) || scene.narration || "" }));
   for (const aspect of wanted) {
     const vertical = aspect === "9x16";
-    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || "" };
+    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || getNicheProfile().brandLabel || "", musicFile: process.env.MUSIC_FILE || undefined };
     fs.writeFileSync(propsPath, JSON.stringify(props));
     await renderComposition({ projectDir, composition: vertical ? "AutoVideoVertical" : "AutoVideoWide", outPath: vertical ? out9x16 : out16x9, propsPath, width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, durationFrames });
   }
