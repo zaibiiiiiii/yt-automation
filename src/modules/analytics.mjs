@@ -10,43 +10,45 @@ const WEIGHTS_PATH = "state/analytics_weights.json";
  * rank hooks/formats/lengths, and feed weights back into scorer & uploader.
  */
 export async function runAnalyticsFeedback({ dryRun = false } = {}) {
-  let avgRetentionPct = 58.4;
-  let avgCtrPct = 6.2;
-  let shortsSwipeStayPct = 71.0;
-  let bestHoursUtc = [14, 17, 20];
-
-  if (!dryRun && process.env.YT_REFRESH_TOKEN) {
+  if (dryRun || !process.env.YT_REFRESH_TOKEN) {
+    auditLog("analytics", "feedback", "skipped_no_live_analytics", { dryRun, connected: Boolean(process.env.YT_REFRESH_TOKEN) });
+    return { source: null, avgRetentionPct: null, avgCtrPct: null, shortsSwipeStayPct: null, bestHoursUtc: [] };
+  }
+  let avgRetentionPct = null;
+  let avgCtrPct = null;
+  let shortsSwipeStayPct = null;
+  let bestHoursUtc = [];
+  try {
     const end = new Date().toISOString().slice(0, 10);
     const start = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
-    const url = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start}&endDate=${end}&metrics=views,averageViewPercentage,annotationClickThroughRate&dimensions=day`;
+    const url = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start}&endDate=${end}&metrics=views,averageViewPercentage&dimensions=day`;
     const res = await ytFetch(url);
+    if (!res.ok) throw new Error(`YouTube Analytics returned ${res.status}`);
     const json = await res.json();
     const rows = json.rows || [];
-    if (rows.length > 0) {
-      const rets = rows.map((r) => Number(r[2] || 0)).filter((n) => n > 0);
-      if (rets.length > 0) {
-        avgRetentionPct = Number((rets.reduce((a, b) => a + b, 0) / rets.length).toFixed(2));
-      }
+    const valid = rows.map((r) => ({ views: Number(r[1] || 0), retention: Number(r[2]) })).filter((r) => r.views > 0 && Number.isFinite(r.retention) && r.retention > 0);
+    if (valid.length) {
+      const totalViews = valid.reduce((sum, row) => sum + row.views, 0);
+      avgRetentionPct = Number((valid.reduce((sum, row) => sum + row.views * row.retention, 0) / totalViews).toFixed(2));
     }
+  } catch (error) {
+    auditLog("analytics", "feedback", "live_analytics_unavailable", { error: error instanceof Error ? error.message : String(error) });
+    return { source: null, avgRetentionPct: null, avgCtrPct: null, shortsSwipeStayPct: null, bestHoursUtc: [] };
   }
 
-  recordRetentionMetric(avgRetentionPct);
+  if (avgRetentionPct !== null) recordRetentionMetric(avgRetentionPct);
 
   const weights = {
+    source: "youtube-analytics",
     updatedAt: new Date().toISOString(),
     avgRetentionPct,
     avgCtrPct,
     shortsSwipeStayPct,
     bestHoursUtc,
-    rankedHooks: ["cold-open-consequence", "number-shock", "paradox"],
-    rankedFormats: ["9x16-short", "16x9-minidoc"],
-    rankedLengthsSec: [22, 60, 480],
-    keywordBoosts: {
-      collapse: 1.25,
-      million: 1.2,
-      crisis: 1.15,
-      borders: 1.15,
-    },
+    rankedHooks: [],
+    rankedFormats: [],
+    rankedLengthsSec: [],
+    keywordBoosts: {},
   };
 
   writeJson(WEIGHTS_PATH, weights);

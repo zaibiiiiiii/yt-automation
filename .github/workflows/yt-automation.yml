@@ -37,6 +37,9 @@ on:
 
 jobs:
   run-pipeline:
+    concurrency:
+      group: youtube-automation-state
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -47,6 +50,7 @@ jobs:
       YT_CHANNEL_ID: ${{ secrets.YT_CHANNEL_ID }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
@@ -65,6 +69,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           pip install edge-tts
+      - name: Install Remotion renderer
+        if: github.event.schedule != '15 * * * *'
+        run: npm ci --prefix video-project
       - name: Run Scheduled Automation
         working-directory: .
         run: |
@@ -91,3 +98,16 @@ jobs:
             out/**
             logs/audit/**
           if-no-files-found: ignore
+      - name: Persist topic cooldown and guardrail state
+        if: always()
+        run: |
+          if [ -f state/history.json ]; then git add -f state/history.json; fi
+          if [ -f state/analytics_weights.json ]; then git add -f state/analytics_weights.json; fi
+          if [ -f state/guardrails.json ]; then git add -f state/guardrails.json; fi
+          if [ -f state/quota.json ]; then git add -f state/quota.json; fi
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Persist YouTube automation state"
+            git push
+          fi

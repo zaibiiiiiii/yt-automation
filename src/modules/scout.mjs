@@ -148,27 +148,6 @@ async function fetchYouTubeMostPopular(region = "US") {
  * Run all topic scouts and return normalized candidate list.
  */
 export async function scoutTopics({ dryRun = false } = {}) {
-  if (dryRun) {
-    return [
-      {
-        id: "hn:sample-1",
-        title: "Why One Line of Forgotten Code Cost Knight Capital $440 Million in 45 Minutes",
-        url: "https://news.ycombinator.com/item?id=sample1",
-        source: "hackernews",
-        publishedAt: new Date().toISOString(),
-        engagement: 480,
-      },
-      {
-        id: "rss:sample-2",
-        title: "How Europe's 1914 Borders Triggered a Century of Geopolitical Shocks",
-        url: "https://feeds.bbci.co.uk/news/world/sample2",
-        source: "rss",
-        publishedAt: new Date().toISOString(),
-        engagement: 260,
-      },
-    ];
-  }
-
   const settings = getSettings();
   const [hn, reddit, rss, gh, trends, yt] = await Promise.all([
     fetchHackerNews().catch(() => []),
@@ -179,5 +158,9 @@ export async function scoutTopics({ dryRun = false } = {}) {
     fetchYouTubeMostPopular(settings.youtubeRegion || "US"),
   ]);
 
-  return [...hn, ...reddit, ...rss, ...gh, ...trends, ...yt];
+  const candidates = [...hn, ...reddit, ...rss, ...gh, ...trends, ...yt];
+  if (candidates.length === 0) {
+    throw new Error(`Topic research returned no live candidates${dryRun ? " (preview mode still uses live research)" : ""}`);
+  }
+  return candidates;
 }

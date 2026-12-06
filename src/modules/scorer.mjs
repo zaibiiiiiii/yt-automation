@@ -29,12 +29,12 @@ function jaccard(a, b) {
 export function scoreAndSelectTopics(candidates, { limit = 3 } = {}) {
   const settings = getSettings();
   const blocklist = readJson("config/blocklist.json", { blockedTerms: [], blockedDomains: [] });
-  const history = readJson(HISTORY_PATH, { published: [] });
+  const history = readJson(HISTORY_PATH, { published: [], attempted: [] });
   const weights = readJson(WEIGHTS_PATH, { hookBoosts: {}, formatBoosts: {}, keywordBoosts: {} });
 
   const bufferMs = (settings.bufferDays ?? 14) * 24 * 60 * 60 * 1000;
   const now = Date.now();
-  const recentTopics = (history.published || []).filter(
+  const recentTopics = [...(history.published || []), ...(history.attempted || [])].filter(
     (h) => now - new Date(h.ts).getTime() < bufferMs
   );
 
@@ -91,7 +91,7 @@ export function scoreAndSelectTopics(candidates, { limit = 3 } = {}) {
     const sourceCount = cl.sources.size;
 
     let analyticsMultiplier = 1.0;
-    for (const [kw, boost] of Object.entries(weights.keywordBoosts || {})) {
+    for (const [kw, boost] of Object.entries(weights.source === "youtube-analytics" ? weights.keywordBoosts || {} : {})) {
       if (lower.includes(kw.toLowerCase())) analyticsMultiplier *= boost;
     }
 
@@ -102,6 +102,9 @@ export function scoreAndSelectTopics(candidates, { limit = 3 } = {}) {
     return {
       ...item,
       sources: [...cl.sources],
+      sourceItems: cl.items
+        .filter((source, index, all) => all.findIndex((item) => item.url === source.url) === index)
+        .slice(0, 5),
       sourceCount,
       score,
       metrics: { trendVelocity, nicheFit, competitionGap, sourceCount, analyticsMultiplier },
@@ -109,11 +112,34 @@ export function scoreAndSelectTopics(candidates, { limit = 3 } = {}) {
   });
 
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit);
+  // Select from the strongest candidates with controlled variety instead of repeating
+  // the single top-scoring trend on every run.
+  const pool = scored.slice(0, Math.min(scored.length, Math.max(limit * 4, 8)));
+  const selected = [];
+  while (pool.length && selected.length < limit) {
+    const weights = pool.map((item, index) => Math.max(1, pool.length - index));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    let pick = Math.random() * total;
+    let index = 0;
+    while (index < weights.length - 1 && (pick -= weights[index]) > 0) index++;
+    selected.push(pool.splice(index, 1)[0]);
+  }
+  return selected;
+}
+
+export function recordTopicAttempt(topic) {
+  const history = readJson(HISTORY_PATH, { published: [], attempted: [] });
+  const attempted = history.attempted || [];
+  if (!attempted.some((entry) => entry.id === topic.id)) {
+    attempted.push({ id: topic.id, title: topic.title, url: topic.url, ts: new Date().toISOString() });
+  }
+  const cutoff = Date.now() - 45 * 24 * 60 * 60 * 1000;
+  history.attempted = attempted.filter((entry) => new Date(entry.ts).getTime() >= cutoff).slice(-300);
+  writeJson(HISTORY_PATH, history);
 }
 
 export function recordPublishedTopic(topic) {
-  const history = readJson(HISTORY_PATH, { published: [] });
+  const history = readJson(HISTORY_PATH, { published: [], attempted: [] });
   history.published.push({
     id: topic.id,
     title: topic.title,

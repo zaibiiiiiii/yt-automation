@@ -7,7 +7,7 @@ import { moderateComments } from "./modules/moderate.mjs";
 import { runQaChecks } from "./modules/qa.mjs";
 import { renderBothFormats } from "./modules/render.mjs";
 import { routeForApproval } from "./modules/router.mjs";
-import { scoreAndSelectTopics } from "./modules/scorer.mjs";
+import { recordTopicAttempt, scoreAndSelectTopics } from "./modules/scorer.mjs";
 import { scoutTopics } from "./modules/scout.mjs";
 import { generateSourcedScript } from "./modules/script.mjs";
 import { uploadVideo } from "./modules/upload.mjs";
@@ -53,26 +53,28 @@ async function runProduce({ dryRun }) {
     const candidates = await scoutTopics({ dryRun });
     const selected = scoreAndSelectTopics(candidates, { limit: 1 });
     if (selected.length === 0) {
-      console.log("[SCORER] No eligible topics passed blocklist/14-day buffer.");
+      console.log("[SCORER] No eligible researched topics passed the 14-day cooldown.");
       return;
     }
     topic = selected[0];
   }
-  const videoId = `vid_${crypto.createHash("sha1").update(topic.id).digest("hex").slice(0, 10)}`;
+  if (!customPrompt) recordTopicAttempt(topic);
+  const runKey = process.env.GITHUB_RUN_ID || crypto.randomUUID();
+  const videoId = `vid_${crypto.createHash("sha1").update(`${topic.id}:${runKey}`).digest("hex").slice(0, 10)}`;
   auditLog(videoId, "pipeline", "started", { topic, dryRun });
 
   const scriptObj = await generateSourcedScript(topic, videoId);
   const voiceResult = await generateVoice(scriptObj, { dryRun });
-  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title });
+  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes });
   const renderResult = await renderBothFormats(
-    { videoId, scriptObj, voiceResult, visuals },
+    { videoId, scriptObj, voiceResult, visuals, format: process.env.VIDEO_FORMAT || "both" },
     { dryRun }
   );
 
   await runQaChecks(
     {
       videoId,
-      videoPath: renderResult.out9x16,
+      videoPath: renderResult.out9x16 || renderResult.out16x9,
       scriptObj,
       words: voiceResult.words,
     },
@@ -91,7 +93,7 @@ async function runProduce({ dryRun }) {
       topic,
       scriptObj,
       visuals,
-      videoPath: renderResult.out9x16,
+      videoPath: renderResult.out9x16 || renderResult.out16x9,
     },
     { dryRun }
   );

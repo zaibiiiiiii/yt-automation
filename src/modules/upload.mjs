@@ -13,7 +13,7 @@ const execFileAsync = promisify(execFile);
 export function computeNextPublishAt() {
   const settings = getSettings();
   const weights = readJson("state/analytics_weights.json", {});
-  const bestHours = weights.bestHoursUtc?.length
+  const bestHours = weights.source === "youtube-analytics" && weights.bestHoursUtc?.length
     ? weights.bestHoursUtc
     : settings.defaultBestHoursUtc || [14, 17, 20];
 
@@ -36,9 +36,10 @@ export function buildDescription(scriptObj, visuals) {
   const sourceLines = (scriptObj.sources || []).map(
     (s, i) => `[${i + 1}] ${s.name}: ${s.url}`
   );
-  const creditLines = (visuals || []).map(
-    (v) => `- ${v.id} (${v.year}, ${v.license}): ${v.source}`
+  const creditLines = (visuals || []).filter((v) => v.source).map(
+    (v) => `- ${v.id} (${v.license}; ${v.creator || "creator not listed"}): ${v.source}`
   );
+  const usesPexels = (visuals || []).some((visual) => visual.license === "Pexels License");
   return [
     scriptObj.hook,
     "",
@@ -46,7 +47,8 @@ export function buildDescription(scriptObj, visuals) {
     ...sourceLines,
     "",
     "Visual Credits:",
-    ...creditLines,
+    ...(creditLines.length ? creditLines : ["Original animated motion graphics; no stock media used."]),
+    ...(usesPexels ? ["Stock footage provided by Pexels: https://www.pexels.com"] : []),
     "",
     "Disclosure: Narration and editing include synthetic/AI-assisted media.",
   ].join("\n");

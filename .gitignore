@@ -5,7 +5,11 @@ out/
 work/
 logs/
 state/
+video-project/public/generated/
 queue/
 *.mp4
 *.wav
 *.mp3
+!video-project/public/audio/drone.wav
+!video-project/public/audio/hit.wav
+!video-project/public/audio/riser.wav

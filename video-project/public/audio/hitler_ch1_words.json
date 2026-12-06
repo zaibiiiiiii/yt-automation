@@ -1,0 +1,777 @@
+[
+  {
+    "word": "In 1913",
+    "startSec": 0.1,
+    "endSec": 1.238
+  },
+  {
+    "word": "he",
+    "startSec": 1.525,
+    "endSec": 1.587
+  },
+  {
+    "word": "was",
+    "startSec": 1.587,
+    "endSec": 1.7
+  },
+  {
+    "word": "a",
+    "startSec": 1.7,
+    "endSec": 1.75
+  },
+  {
+    "word": "homeless",
+    "startSec": 1.762,
+    "endSec": 2.25
+  },
+  {
+    "word": "failed",
+    "startSec": 2.25,
+    "endSec": 2.562
+  },
+  {
+    "word": "artist",
+    "startSec": 2.562,
+    "endSec": 3.087
+  },
+  {
+    "word": "Thirty",
+    "startSec": 3.562,
+    "endSec": 3.825
+  },
+  {
+    "word": "years",
+    "startSec": 3.825,
+    "endSec": 4.112
+  },
+  {
+    "word": "later",
+    "startSec": 4.112,
+    "endSec": 4.487
+  },
+  {
+    "word": "his",
+    "startSec": 4.875,
+    "endSec": 4.963
+  },
+  {
+    "word": "decisions",
+    "startSec": 4.963,
+    "endSec": 5.55
+  },
+  {
+    "word": "killed",
+    "startSec": 5.562,
+    "endSec": 5.925
+  },
+  {
+    "word": "seventy",
+    "startSec": 6.05,
+    "endSec": 6.5
+  },
+  {
+    "word": "million",
+    "startSec": 6.5,
+    "endSec": 6.912
+  },
+  {
+    "word": "people",
+    "startSec": 6.912,
+    "endSec": 7.4
+  },
+  {
+    "word": "On",
+    "startSec": 7.787,
+    "endSec": 7.925
+  },
+  {
+    "word": "April 20, 1889",
+    "startSec": 7.925,
+    "endSec": 10.075
+  },
+  {
+    "word": "in",
+    "startSec": 10.375,
+    "endSec": 10.463
+  },
+  {
+    "word": "the",
+    "startSec": 10.475,
+    "endSec": 10.55
+  },
+  {
+    "word": "small",
+    "startSec": 10.562,
+    "endSec": 10.925
+  },
+  {
+    "word": "Austrian",
+    "startSec": 10.925,
+    "endSec": 11.363
+  },
+  {
+    "word": "town",
+    "startSec": 11.363,
+    "endSec": 11.7
+  },
+  {
+    "word": "of",
+    "startSec": 11.7,
+    "endSec": 11.787
+  },
+  {
+    "word": "Braunau",
+    "startSec": 11.787,
+    "endSec": 12.262
+  },
+  {
+    "word": "am",
+    "startSec": 12.275,
+    "endSec": 12.45
+  },
+  {
+    "word": "Inn",
+    "startSec": 12.463,
+    "endSec": 12.75
+  },
+  {
+    "word": "a",
+    "startSec": 13.188,
+    "endSec": 13.262
+  },
+  {
+    "word": "boy",
+    "startSec": 13.262,
+    "endSec": 13.5
+  },
+  {
+    "word": "named",
+    "startSec": 13.5,
+    "endSec": 13.812
+  },
+  {
+    "word": "Adolf",
+    "startSec": 13.887,
+    "endSec": 14.275
+  },
+  {
+    "word": "Hitler",
+    "startSec": 14.275,
+    "endSec": 14.688
+  },
+  {
+    "word": "was",
+    "startSec": 14.938,
+    "endSec": 15.137
+  },
+  {
+    "word": "born",
+    "startSec": 15.137,
+    "endSec": 15.425
+  },
+  {
+    "word": "into",
+    "startSec": 15.425,
+    "endSec": 15.7
+  },
+  {
+    "word": "an",
+    "startSec": 15.713,
+    "endSec": 15.825
+  },
+  {
+    "word": "unremarkable",
+    "startSec": 15.925,
+    "endSec": 16.713
+  },
+  {
+    "word": "family",
+    "startSec": 16.712,
+    "endSec": 17.262
+  },
+  {
+    "word": "He",
+    "startSec": 17.675,
+    "endSec": 17.725
+  },
+  {
+    "word": "lost",
+    "startSec": 17.725,
+    "endSec": 18.0
+  },
+  {
+    "word": "his",
+    "startSec": 18.0,
+    "endSec": 18.113
+  },
+  {
+    "word": "father",
+    "startSec": 18.113,
+    "endSec": 18.538
+  },
+  {
+    "word": "at",
+    "startSec": 18.55,
+    "endSec": 18.637
+  },
+  {
+    "word": "13",
+    "startSec": 18.65,
+    "endSec": 19.438
+  },
+  {
+    "word": "and",
+    "startSec": 19.45,
+    "endSec": 19.575
+  },
+  {
+    "word": "his",
+    "startSec": 19.575,
+    "endSec": 19.675
+  },
+  {
+    "word": "mother",
+    "startSec": 19.675,
+    "endSec": 20.062
+  },
+  {
+    "word": "at",
+    "startSec": 20.075,
+    "endSec": 20.162
+  },
+  {
+    "word": "18",
+    "startSec": 20.175,
+    "endSec": 20.8
+  },
+  {
+    "word": "and",
+    "startSec": 21.238,
+    "endSec": 21.312
+  },
+  {
+    "word": "twice",
+    "startSec": 21.325,
+    "endSec": 21.9
+  },
+  {
+    "word": "in 1907 and 1908",
+    "startSec": 21.95,
+    "endSec": 23.812
+  },
+  {
+    "word": "the",
+    "startSec": 24.087,
+    "endSec": 24.162
+  },
+  {
+    "word": "Vienna",
+    "startSec": 24.163,
+    "endSec": 24.562
+  },
+  {
+    "word": "Academy",
+    "startSec": 24.562,
+    "endSec": 25.025
+  },
+  {
+    "word": "of",
+    "startSec": 25.025,
+    "endSec": 25.075
+  },
+  {
+    "word": "Fine",
+    "startSec": 25.075,
+    "endSec": 25.425
+  },
+  {
+    "word": "Arts",
+    "startSec": 25.438,
+    "endSec": 25.7
+  },
+  {
+    "word": "rejected",
+    "startSec": 25.7,
+    "endSec": 26.162
+  },
+  {
+    "word": "his",
+    "startSec": 26.163,
+    "endSec": 26.263
+  },
+  {
+    "word": "application",
+    "startSec": 26.262,
+    "endSec": 26.962
+  },
+  {
+    "word": "He",
+    "startSec": 27.35,
+    "endSec": 27.413
+  },
+  {
+    "word": "drifted",
+    "startSec": 27.425,
+    "endSec": 27.825
+  },
+  {
+    "word": "through",
+    "startSec": 27.825,
+    "endSec": 28.037
+  },
+  {
+    "word": "years",
+    "startSec": 28.038,
+    "endSec": 28.525
+  },
+  {
+    "word": "of",
+    "startSec": 28.538,
+    "endSec": 28.613
+  },
+  {
+    "word": "poverty",
+    "startSec": 28.613,
+    "endSec": 29.225
+  },
+  {
+    "word": "in",
+    "startSec": 29.238,
+    "endSec": 29.387
+  },
+  {
+    "word": "Vienna",
+    "startSec": 29.387,
+    "endSec": 29.975
+  },
+  {
+    "word": "and",
+    "startSec": 30.05,
+    "endSec": 30.238
+  },
+  {
+    "word": "Munich",
+    "startSec": 30.238,
+    "endSec": 30.688
+  },
+  {
+    "word": "with",
+    "startSec": 30.95,
+    "endSec": 31.113
+  },
+  {
+    "word": "no",
+    "startSec": 31.113,
+    "endSec": 31.325
+  },
+  {
+    "word": "career",
+    "startSec": 31.337,
+    "endSec": 31.95
+  },
+  {
+    "word": "and",
+    "startSec": 32.212,
+    "endSec": 32.337
+  },
+  {
+    "word": "no",
+    "startSec": 32.35,
+    "endSec": 32.587
+  },
+  {
+    "word": "clear",
+    "startSec": 32.587,
+    "endSec": 32.875
+  },
+  {
+    "word": "future",
+    "startSec": 32.875,
+    "endSec": 33.438
+  },
+  {
+    "word": "Then",
+    "startSec": 33.837,
+    "endSec": 34.05
+  },
+  {
+    "word": "came",
+    "startSec": 34.175,
+    "endSec": 34.362
+  },
+  {
+    "word": "the",
+    "startSec": 34.362,
+    "endSec": 34.438
+  },
+  {
+    "word": "First",
+    "startSec": 34.438,
+    "endSec": 34.788
+  },
+  {
+    "word": "World",
+    "startSec": 34.788,
+    "endSec": 35.013
+  },
+  {
+    "word": "War",
+    "startSec": 35.013,
+    "endSec": 35.388
+  },
+  {
+    "word": "Hitler",
+    "startSec": 35.8,
+    "endSec": 36.062
+  },
+  {
+    "word": "volunteered",
+    "startSec": 36.062,
+    "endSec": 36.688
+  },
+  {
+    "word": "for",
+    "startSec": 36.7,
+    "endSec": 36.825
+  },
+  {
+    "word": "a",
+    "startSec": 36.837,
+    "endSec": 36.875
+  },
+  {
+    "word": "Bavarian",
+    "startSec": 36.888,
+    "endSec": 37.312
+  },
+  {
+    "word": "regiment",
+    "startSec": 37.312,
+    "endSec": 37.75
+  },
+  {
+    "word": "earned",
+    "startSec": 38.237,
+    "endSec": 38.425
+  },
+  {
+    "word": "the",
+    "startSec": 38.425,
+    "endSec": 38.5
+  },
+  {
+    "word": "Iron",
+    "startSec": 38.5,
+    "endSec": 38.8
+  },
+  {
+    "word": "Cross",
+    "startSec": 38.812,
+    "endSec": 39.425
+  },
+  {
+    "word": "and",
+    "startSec": 39.862,
+    "endSec": 39.975
+  },
+  {
+    "word": "in",
+    "startSec": 39.975,
+    "endSec": 40.05
+  },
+  {
+    "word": "October 1918",
+    "startSec": 40.05,
+    "endSec": 41.35
+  },
+  {
+    "word": "was",
+    "startSec": 41.538,
+    "endSec": 41.663
+  },
+  {
+    "word": "temporarily",
+    "startSec": 41.663,
+    "endSec": 42.288
+  },
+  {
+    "word": "blinded",
+    "startSec": 42.3,
+    "endSec": 42.787
+  },
+  {
+    "word": "by",
+    "startSec": 42.788,
+    "endSec": 42.913
+  },
+  {
+    "word": "a",
+    "startSec": 42.925,
+    "endSec": 42.975
+  },
+  {
+    "word": "gas",
+    "startSec": 42.975,
+    "endSec": 43.325
+  },
+  {
+    "word": "attack",
+    "startSec": 43.325,
+    "endSec": 43.85
+  },
+  {
+    "word": "He",
+    "startSec": 44.263,
+    "endSec": 44.312
+  },
+  {
+    "word": "was",
+    "startSec": 44.312,
+    "endSec": 44.45
+  },
+  {
+    "word": "recovering",
+    "startSec": 44.462,
+    "endSec": 44.938
+  },
+  {
+    "word": "in",
+    "startSec": 44.938,
+    "endSec": 44.987
+  },
+  {
+    "word": "a",
+    "startSec": 44.987,
+    "endSec": 45.012
+  },
+  {
+    "word": "hospital",
+    "startSec": 45.025,
+    "endSec": 45.637
+  },
+  {
+    "word": "when",
+    "startSec": 45.825,
+    "endSec": 45.913
+  },
+  {
+    "word": "he",
+    "startSec": 45.925,
+    "endSec": 46.025
+  },
+  {
+    "word": "learned",
+    "startSec": 46.038,
+    "endSec": 46.475
+  },
+  {
+    "word": "that",
+    "startSec": 46.475,
+    "endSec": 46.7
+  },
+  {
+    "word": "Germany",
+    "startSec": 46.7,
+    "endSec": 47.263
+  },
+  {
+    "word": "had",
+    "startSec": 47.325,
+    "endSec": 47.488
+  },
+  {
+    "word": "lost",
+    "startSec": 47.487,
+    "endSec": 47.85
+  },
+  {
+    "word": "the",
+    "startSec": 47.862,
+    "endSec": 47.925
+  },
+  {
+    "word": "war",
+    "startSec": 47.938,
+    "endSec": 48.375
+  },
+  {
+    "word": "Nobody",
+    "startSec": 48.775,
+    "endSec": 49.175
+  },
+  {
+    "word": "could",
+    "startSec": 49.188,
+    "endSec": 49.413
+  },
+  {
+    "word": "have",
+    "startSec": 49.413,
+    "endSec": 49.625
+  },
+  {
+    "word": "predicted",
+    "startSec": 49.638,
+    "endSec": 50.125
+  },
+  {
+    "word": "it",
+    "startSec": 50.125,
+    "endSec": 50.225
+  },
+  {
+    "word": "then",
+    "startSec": 50.237,
+    "endSec": 50.537
+  },
+  {
+    "word": "but",
+    "startSec": 50.987,
+    "endSec": 51.1
+  },
+  {
+    "word": "the",
+    "startSec": 51.1,
+    "endSec": 51.163
+  },
+  {
+    "word": "humiliation",
+    "startSec": 51.163,
+    "endSec": 52.038
+  },
+  {
+    "word": "of",
+    "startSec": 52.05,
+    "endSec": 52.15
+  },
+  {
+    "word": "that",
+    "startSec": 52.15,
+    "endSec": 52.35
+  },
+  {
+    "word": "defeat",
+    "startSec": 52.362,
+    "endSec": 52.95
+  },
+  {
+    "word": "and",
+    "startSec": 53.237,
+    "endSec": 53.325
+  },
+  {
+    "word": "the",
+    "startSec": 53.325,
+    "endSec": 53.425
+  },
+  {
+    "word": "bitterness",
+    "startSec": 53.438,
+    "endSec": 53.95
+  },
+  {
+    "word": "it",
+    "startSec": 53.95,
+    "endSec": 54.025
+  },
+  {
+    "word": "spread",
+    "startSec": 54.025,
+    "endSec": 54.6
+  },
+  {
+    "word": "across",
+    "startSec": 54.675,
+    "endSec": 55.137
+  },
+  {
+    "word": "a",
+    "startSec": 55.15,
+    "endSec": 55.2
+  },
+  {
+    "word": "broken",
+    "startSec": 55.212,
+    "endSec": 55.612
+  },
+  {
+    "word": "nation",
+    "startSec": 55.612,
+    "endSec": 56.012
+  },
+  {
+    "word": "would",
+    "startSec": 56.388,
+    "endSec": 56.525
+  },
+  {
+    "word": "set",
+    "startSec": 56.525,
+    "endSec": 56.8
+  },
+  {
+    "word": "him",
+    "startSec": 56.812,
+    "endSec": 56.888
+  },
+  {
+    "word": "on",
+    "startSec": 56.888,
+    "endSec": 56.95
+  },
+  {
+    "word": "the",
+    "startSec": 56.95,
+    "endSec": 57.025
+  },
+  {
+    "word": "path",
+    "startSec": 57.038,
+    "endSec": 57.5
+  },
+  {
+    "word": "that",
+    "startSec": 57.5,
+    "endSec": 57.712
+  },
+  {
+    "word": "led",
+    "startSec": 57.712,
+    "endSec": 57.987
+  },
+  {
+    "word": "to",
+    "startSec": 58.0,
+    "endSec": 58.075
+  },
+  {
+    "word": "the",
+    "startSec": 58.075,
+    "endSec": 58.25
+  },
+  {
+    "word": "deadliest",
+    "startSec": 58.337,
+    "endSec": 58.887
+  },
+  {
+    "word": "conflict",
+    "startSec": 58.888,
+    "endSec": 59.6
+  },
+  {
+    "word": "in",
+    "startSec": 59.763,
+    "endSec": 59.85
+  },
+  {
+    "word": "human",
+    "startSec": 59.85,
+    "endSec": 60.15
+  },
+  {
+    "word": "history",
+    "startSec": 60.15,
+    "endSec": 60.7
+  }
+]
