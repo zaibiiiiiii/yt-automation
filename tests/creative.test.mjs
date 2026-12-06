@@ -53,3 +53,58 @@ test("script generation picks the best hook and uses the niche profile (mocked L
     delete process.env.NICHE;
   }
 });
+
+test("research mode grounds narration in Tavily search and Firecrawl page extraction", async () => {
+  process.env.GEMINI_API_KEY = "test-gemini";
+  process.env.TAVILY_API_KEY = "test-tavily";
+  process.env.FIRECRAWL_API_KEY = "test-firecrawl";
+  const requests = [];
+  let llmPrompt = "";
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    requests.push({ target, init });
+    if (target === "https://api.firecrawl.dev/v2/scrape") {
+      return { ok: true, json: async () => ({ success: true, data: { markdown: "Monarch butterflies migrate between northern breeding areas and overwintering sites in Mexico.", metadata: { title: "Monarch migration" } } }) };
+    }
+    if (target === "https://api.tavily.com/search") {
+      return { ok: true, json: async () => ({ results: [{ title: "Monarch migration overview", url: "https://1.1.1.1/tavily", content: "Monarch butterflies travel south in fall and return north in spring.", score: 0.94, published_date: "2026-01-01" }] }) };
+    }
+    if (target.includes("generativelanguage.googleapis.com")) {
+      llmPrompt = JSON.parse(init.body).contents[0].parts[0].text;
+      const payload = {
+        title: "The Monarch's Long Journey", hook: "One butterfly begins a journey across a continent.",
+        titleOptions: ["The Monarch's Long Journey"], hookOptions: ["One butterfly begins a journey across a continent."],
+        claims: [{ text: "Monarch butterflies travel between northern breeding areas and Mexico.", sourceIds: ["SRC-1"] }],
+        scenes: Array.from({ length: 4 }, (_, i) => ({ narration: `A migration detail for scene ${i + 1}.`, visualQuery: `Monarch butterfly migration scene ${i + 1}`, visualType: "image", overlayText: "", sourceIds: ["SRC-1"] })),
+      };
+      return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] }) };
+    }
+    throw new Error(`Unexpected fetch: ${target}`);
+  };
+  try {
+    const script = await generateSourcedScript({
+      title: "How monarch butterflies migrate",
+      sourceItems: [{ url: "https://93.184.216.34/monarch", title: "Source URL", source: "Provided link" }],
+    }, "vid_tavily_firecrawl", { model: "gemini-2.5-flash" });
+
+    assert.deepEqual(requests.map(({ target }) => target), [
+      "https://api.firecrawl.dev/v2/scrape",
+      "https://api.tavily.com/search",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    ]);
+    assert.equal(requests[0].init.headers.Authorization, "Bearer test-firecrawl");
+    assert.equal(JSON.parse(requests[0].init.body).url, "https://93.184.216.34/monarch");
+    assert.equal(requests[1].init.headers.Authorization, "Bearer test-tavily");
+    assert.equal(JSON.parse(requests[1].init.body).max_results, 5);
+    assert.match(llmPrompt, /Monarch butterflies migrate between northern breeding areas and overwintering sites in Mexico/);
+    assert.match(llmPrompt, /Monarch butterflies travel south in fall and return north in spring/);
+    assert.deepEqual(script.sources.map(({ name }) => name), ["Firecrawl extraction", "Tavily Search"]);
+    assert.equal(script.sources[1].url, "https://1.1.1.1/tavily");
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.TAVILY_API_KEY;
+    delete process.env.FIRECRAWL_API_KEY;
+  }
+});

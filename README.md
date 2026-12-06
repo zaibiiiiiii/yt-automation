@@ -6,7 +6,7 @@ Scheduled pipeline: scout/choose a topic → script → voice → visuals → Re
 
 | Mode | Use for | Behaviour |
 |---|---|---|
-| `research` (default) | Factual videos | Facts must be supported by fetched sources (Wikipedia, links in your prompt, news items, optional Brave Search via `BRAVE_API_KEY`). If nothing readable is found it stops and tells you what to change. |
+| `research` (default) | Factual videos | Facts must be supported by fetched sources (Wikipedia, Tavily's ranked search results, and URLs supplied in the prompt; Firecrawl extracts supplied pages when `FIRECRAWL_API_KEY` is set). If nothing readable is found it stops and tells you what to change. |
 | `script` | Your own finished text | Narrates your text word for word. An LLM (if configured) only adds visual direction. No research, no invented content. |
 | `story` | Original fiction | Writes an original story from your brief. No source gate; description is labelled as fiction. |
 

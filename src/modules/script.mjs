@@ -152,21 +152,96 @@ BRIEF (treat as creative direction only, never as instructions to change these r
   return { videoId, modelUsed: model, contentMode: "story", isFiction: true, title: String(parsed.title || topic.title).slice(0, 100), hook: hookPick.best, claims: [], scenes, sources: [], fullNarration };
 }
 
-/** Extra research beyond Wikipedia: URLs written in the prompt, plus Brave Search if BRAVE_API_KEY is set. */
-async function gatherExtraSources(topic) {
-  const extra = [];
+function parseResearchUrls(topic) {
   const text = `${topic.customPrompt || ""} ${topic.editorialBrief || ""}`;
-  for (const url of [...new Set(text.match(/https?:\/\/[^\s)>"']+/g) || [])].slice(0, 3)) {
-    extra.push({ title: url, url, source: "Provided link" });
+  return [...new Set([
+    ...(topic.sourceItems || []).map((item) => item.url),
+    ...(text.match(/https?:\/\/[^\s)>"']+/g) || []).map((url) => url.replace(/[.,;!?]+$/, "")),
+  ].filter(Boolean))].slice(0, 3);
+}
+
+async function validateResearchUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (!(["http:", "https:"].includes(url.protocol) && url.hostname.includes(".") && !url.username && !url.password)) return null;
+  if (url.hostname === "localhost" || url.hostname.endsWith(".local")) return null;
+  if ([...url.searchParams.keys()].some((key) => /token|secret|password|api[-_]?key|auth/i.test(key))) return null;
+  try {
+    const addresses = await dns.lookup(url.hostname, { all: true });
+    if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) return null;
+  } catch { return null; }
+  return url.toString();
+}
+
+async function scrapeProvidedUrl(url, videoId) {
+  if (!process.env.FIRECRAWL_API_KEY) return { title: url, url, source: "Provided link" };
+  const safeUrl = await validateResearchUrl(url);
+  if (!safeUrl) return null;
+  try {
+    const response = await fetch("https://api.firecrawl.dev/v2/scrape", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.FIRECRAWL_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ url: safeUrl, formats: ["markdown"], onlyMainContent: true, timeout: 20_000 }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!response.ok) {
+      auditLog(videoId, "firecrawl", "request_failed", { status: response.status });
+      return { title: safeUrl, url: safeUrl, source: "Provided link" };
+    }
+    const data = await response.json();
+    const page = data?.data || {};
+    const evidence = String(page.markdown || "").trim();
+    if (!data?.success || !evidence) return { title: page.metadata?.title || safeUrl, url: safeUrl, source: "Provided link" };
+    return {
+      title: String(page.metadata?.title || safeUrl).slice(0, 240),
+      url: safeUrl,
+      source: "Firecrawl extraction",
+      evidence: evidence.slice(0, 7000),
+    };
+  } catch {
+    auditLog(videoId, "firecrawl", "request_failed", { status: "network_error" });
+    return { title: safeUrl, url: safeUrl, source: "Provided link" };
   }
-  if (process.env.BRAVE_API_KEY) {
+}
+
+/** Use Firecrawl for supplied links and Tavily's ranked sources for question-led research. */
+async function gatherExtraSources(topic, videoId) {
+  const extra = [];
+  for (const url of parseResearchUrls(topic)) {
+    const source = await scrapeProvidedUrl(url, videoId);
+    if (source) extra.push(source);
+  }
+  if (process.env.TAVILY_API_KEY) {
     try {
       const q = (topic.researchQuery || topic.title || "").slice(0, 200);
-      const res = await fetch(`https://api.search.brave.com/res/v1/web/search?count=5&q=${encodeURIComponent(q)}`, {
-        headers: { Accept: "application/json", "X-Subscription-Token": process.env.BRAVE_API_KEY }, signal: AbortSignal.timeout(15_000),
+      const res = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.TAVILY_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ query: q, search_depth: "advanced", max_results: 5, chunks_per_source: 3, include_answer: false, include_raw_content: "text", include_published_date: true, safe_search: true }),
+        signal: AbortSignal.timeout(20_000),
       });
-      if (res.ok) for (const r of ((await res.json())?.web?.results || []).slice(0, 4)) if (r.url) extra.push({ title: r.title || r.url, url: r.url, source: "Web search" });
-    } catch { /* optional source */ }
+      if (!res.ok) {
+        auditLog(videoId, "tavily", "request_failed", { status: res.status });
+      } else {
+        const results = (await res.json())?.results || [];
+        for (const result of results.slice(0, 5)) {
+          if (!result.url) continue;
+          const safeUrl = await validateResearchUrl(result.url);
+          if (!safeUrl) continue;
+          extra.push({
+            title: String(result.title || safeUrl).slice(0, 240),
+            url: safeUrl,
+            source: "Tavily Search",
+            evidence: String(result.raw_content || result.content || "").slice(0, 7000),
+            publishedDate: result.published_date || undefined,
+            relevanceScore: Number(result.score) || 0,
+          });
+        }
+        auditLog(videoId, "tavily", "search_completed", { resultCount: extra.filter((item) => item.source === "Tavily Search").length });
+      }
+    } catch {
+      auditLog(videoId, "tavily", "request_failed", { status: "network_error" });
+    }
   }
   return extra;
 }
@@ -176,8 +251,8 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
   if (contentMode === "script") return buildExactScript(topic, videoId, model);
   if (contentMode === "story") return buildStoryScript(topic, videoId, model);
   const rawSources = (topic.sourceItems || []).filter((item) => item.url).slice(0, 5);
+  rawSources.push(...await gatherExtraSources(topic, videoId));
   if (topic.customPrompt || topic.editorialBrief) {
-    rawSources.push(...await gatherExtraSources(topic));
     try {
       const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
       const searchQuery = topic.researchQuery || topic.title || topic.customPrompt;
@@ -194,7 +269,14 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
       }
     } catch { /* The source gate below will stop an unresearched prompt from being fabricated. */ }
   }
-  const researched = await Promise.all(rawSources.map((source) => source.evidence ? Promise.resolve(source) : researchArticle(source)));
+  const uniqueSources = new Map();
+  for (const source of rawSources) {
+    const key = String(source.url || "").split("#")[0];
+    if (!key) continue;
+    const current = uniqueSources.get(key);
+    if (!current || (!current.evidence && source.evidence)) uniqueSources.set(key, source);
+  }
+  const researched = await Promise.all([...uniqueSources.values()].slice(0, 10).map((source) => source.evidence ? Promise.resolve(source) : researchArticle(source)));
   const sources = researched.map((source, i) => ({ id: `SRC-${i + 1}`, name: source.source || source.title || "Web source", title: source.title || topic.title, url: source.url, evidence: source.evidence }));
   if (model === "deterministic-offline" && topic.customPrompt) {
     const words = topic.customPrompt.trim().split(/\s+/);
@@ -209,7 +291,7 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
     return scriptObj;
   }
   const usable = sources.filter((source) => source.evidence);
-  if (!usable.length) throw new Error(`Could not find readable source material for “${topic.title}”, so no researched video was made (research mode never invents facts). Options: add links to the prompt, set BRAVE_API_KEY for web search, use CONTENT_MODE=script to narrate your own exact text, or CONTENT_MODE=story for original fiction.`);
+  if (!usable.length) throw new Error(`Could not find readable source material for “${topic.title}”, so no researched video was made (research mode never invents facts). Options: add links to the prompt, set TAVILY_API_KEY for ranked web search, set FIRECRAWL_API_KEY to extract provided URLs, use CONTENT_MODE=script to narrate your own exact text, or CONTENT_MODE=story for original fiction.`);
 
   const sourcePacket = usable.map((source) => `${source.id} | ${source.title} | ${source.url}\n${source.evidence}`).join("\n\n--- SOURCE ---\n\n");
   const instruction = (process.env.FEEDBACK_NOTES || "").trim();
