@@ -25,7 +25,7 @@ on:
       model:
         description: "LLM model"
         required: false
-        default: "gemini-2.5-flash"
+        default: "gemini-3.5-flash-lite"
       format:
         description: "Video format (9x16 | 16x9 | both). Only the vertical file is uploaded."
         required: false
@@ -54,7 +54,7 @@ jobs:
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
-      LLM_MODEL: ${{ github.event.inputs.model || 'gemini-2.5-flash' }}
+      LLM_MODEL: ${{ github.event.inputs.model || 'gemini-3.5-flash-lite' }}
       VIDEO_FORMAT: ${{ github.event.inputs.format || '9x16' }}
       TTS_VOICE: ${{ github.event.inputs.voice || 'en-US-AndrewMultilingualNeural' }}
     steps:

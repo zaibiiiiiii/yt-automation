@@ -81,7 +81,7 @@ export function enforceClaimSourcing(claims, sources, videoId) {
   return kept;
 }
 
-export async function generateSourcedScript(topic, videoId, { model = process.env.LLM_MODEL || "gemini-2.5-flash" } = {}) {
+export async function generateSourcedScript(topic, videoId, { model = process.env.LLM_MODEL || "gemini-3.5-flash-lite" } = {}) {
   const rawSources = (topic.sourceItems || []).filter((item) => item.url).slice(0, 5);
   if (topic.customPrompt || topic.editorialBrief) {
     try {
