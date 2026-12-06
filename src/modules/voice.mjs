@@ -4,40 +4,27 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { auditLog } from "../core/audit.mjs";
 import { ROOT_DIR } from "../core/env.mjs";
+import { synthesize } from "./tts/index.mjs";
 
 const execFileAsync = promisify(execFile);
 
 /**
- * Generate narration WAV + word timestamps via edge-tts, then master to -14 LUFS with FFmpeg.
+ * Generate narration + word timestamps via the configured TTS provider (see tts/index.mjs), then master to -14 LUFS with FFmpeg.
  */
 export async function generateVoice(scriptObj, { dryRun = false } = {}) {
   const workDir = path.join(ROOT_DIR, "work", scriptObj.videoId);
   fs.mkdirSync(workDir, { recursive: true });
 
+  let ttsProvider = "unknown";
   const rawMp3 = path.join(workDir, "voice_raw.mp3");
   const masterWav = path.join(workDir, "voice_master.wav");
   const wordsJson = path.join(workDir, "words.json");
 
-  const voiceName = process.env.TTS_VOICE || "en-US-AndrewMultilingualNeural";
-  const pyScript = `
-import asyncio, json, edge_tts
-TEXT = ${JSON.stringify(scriptObj.fullNarration)}
-async def run():
-    c = edge_tts.Communicate(TEXT, ${JSON.stringify(voiceName)}, boundary="WordBoundary")
-    words = []
-    with open(${JSON.stringify(rawMp3)}, "wb") as f:
-        async for ch in c.stream():
-            if ch["type"] == "audio":
-                f.write(ch["data"])
-            elif ch["type"] == "WordBoundary":
-                s = ch["offset"] / 10_000_000
-                d = ch["duration"] / 10_000_000
-                words.append({"word": ch["text"], "startSec": round(s, 3), "endSec": round(s + d, 3)})
-    open(${JSON.stringify(wordsJson)}, "w", encoding="utf-8").write(json.dumps(words, indent=2))
-asyncio.run(run())
-`;
+  const voiceName = process.env.TTS_VOICE || undefined;
   try {
-    await execFileAsync("python", ["-c", pyScript]);
+    const { provider, words: spoken } = await synthesize({ text: scriptObj.fullNarration, outMp3: rawMp3, voice: voiceName });
+    fs.writeFileSync(wordsJson, JSON.stringify(spoken, null, 2));
+    ttsProvider = provider;
     await execFileAsync("ffmpeg", [
       "-y",
       "-i",
@@ -57,8 +44,8 @@ asyncio.run(run())
     ]);
     const durationSec = Number(durOut.trim()) || 20;
     const words = JSON.parse(fs.readFileSync(wordsJson, "utf8"));
-    auditLog(scriptObj.videoId, "voice", "ok", { durationSec, wordCount: words.length });
-    return { masterWav, wordsJson, words, durationSec };
+    auditLog(scriptObj.videoId, "voice", "ok", { provider: ttsProvider, durationSec, wordCount: words.length });
+    return { masterWav, wordsJson, words, durationSec, provider: ttsProvider };
   } catch (err) {
     if (!dryRun) throw err;
     const words = scriptObj.fullNarration.split(/\s+/).map((w, i) => ({

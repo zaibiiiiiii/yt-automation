@@ -51,12 +51,16 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
+      TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
+      COMMERCIAL_MODE: ${{ vars.COMMERCIAL_MODE || 'false' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
       LLM_MODEL: ${{ github.event.inputs.model || 'gemini-3.5-flash-lite' }}
       VIDEO_FORMAT: ${{ github.event.inputs.format || '9x16' }}
-      TTS_VOICE: ${{ github.event.inputs.voice || 'en-US-AndrewMultilingualNeural' }}
+      TTS_VOICE: ${{ github.event.inputs.voice || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
