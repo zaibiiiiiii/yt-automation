@@ -80,6 +80,14 @@ async function renderComposition({ projectDir, composition, outPath, propsPath, 
   const args = ["remotion", "render", "src/index.ts", composition, outPath, "--props", propsPath, "--width", String(width), "--height", String(height), "--duration", String(durationFrames), "--codec", "h264", "--crf", "18", "--pixel-format", "yuv420p", "--log", "error"];
   const command = process.platform === "win32" ? "npx.cmd" : "npx";
   await execFileAsync(command, args, { cwd: projectDir, maxBuffer: 8 * 1024 * 1024, timeout: 30 * 60 * 1000 });
+  const normalizedPath = outPath.replace(/\.mp4$/i, ".normalized.mp4");
+  await execFileAsync("ffmpeg", [
+    "-y", "-i", outPath, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+    "-af", "loudnorm=I=-14:TP=-1.0:LRA=8", "-c:a", "aac", "-b:a", "192k",
+    "-movflags", "+faststart", normalizedPath,
+  ], { maxBuffer: 8 * 1024 * 1024, timeout: 30 * 60 * 1000 });
+  fs.copyFileSync(normalizedPath, outPath);
+  fs.unlinkSync(normalizedPath);
 }
 
 export async function renderBothFormats({ videoId, scriptObj, voiceResult, visuals, format = "both" }) {
