@@ -33,7 +33,37 @@ function prepareProjectAssets(videoId, visuals, voiceResult) {
   return { projectDir, scenes, voiceFile };
 }
 
-function timeStoryboard(scenes, durationSec) {
+/**
+ * Align scene boundaries to real narration word timestamps. The narration is
+ * "<hook> <scene1> <scene2> ..."; the hook is absorbed into the first scene.
+ * Returns null when word timings are unusable so the caller can fall back.
+ */
+export function alignScenesToWords(scenes, words, hook, durationSec) {
+  const countWords = (text) => String(text || "").trim().split(/\s+/).filter(Boolean).length;
+  if (!scenes.length || !Array.isArray(words) || words.length < scenes.length) return null;
+  if (scenes.some((scene) => !countWords(scene.narration))) return null;
+  const hookCount = countWords(hook);
+  const sceneCounts = scenes.map((scene) => countWords(scene.narration));
+  const scriptTotal = hookCount + sceneCounts.reduce((a, b) => a + b, 0);
+  const scale = words.length / scriptTotal; // TTS tokenisation differs from whitespace splitting
+  const starts = [0];
+  let consumed = hookCount;
+  for (let i = 1; i < scenes.length; i++) {
+    consumed += sceneCounts[i - 1];
+    const wordIndex = Math.min(words.length - 1, Math.round(consumed * scale));
+    starts.push(Math.max(starts[i - 1] + 0.8, words[wordIndex].startSec - 0.08));
+  }
+  if (starts[starts.length - 1] >= durationSec - 0.5) return null;
+  return scenes.map((scene, i) => ({
+    ...scene,
+    startSec: Number(starts[i].toFixed(3)),
+    endSec: Number((i === scenes.length - 1 ? durationSec : starts[i + 1]).toFixed(3)),
+  }));
+}
+
+function timeStoryboard(scenes, durationSec, { words = [], hook = "" } = {}) {
+  const aligned = alignScenesToWords(scenes, words, hook, durationSec);
+  if (aligned) return aligned;
   const list = scenes.length ? scenes : [{ id: "scene_1", visualQuery: "Original animated documentary graphics", kind: "graphic" }];
   const weightTotal = list.reduce((total, scene) => total + Math.max(24, String(scene.narration || scene.visualQuery || "").length), 0);
   let cursor = 0;
@@ -47,14 +77,22 @@ function timeStoryboard(scenes, durationSec) {
 }
 
 async function renderComposition({ projectDir, composition, outPath, propsPath, width, height, durationFrames }) {
-  const args = ["remotion", "render", "src/index.ts", composition, outPath, "--props", propsPath, "--width", String(width), "--height", String(height), "--duration-in-frames", String(durationFrames), "--codec", "h264", "--crf", "18", "--pixel-format", "yuv420p", "--log", "error"];
+  const args = ["remotion", "render", "src/index.ts", composition, outPath, "--props", propsPath, "--width", String(width), "--height", String(height), "--duration", String(durationFrames), "--codec", "h264", "--crf", "18", "--pixel-format", "yuv420p", "--log", "error"];
   const command = process.platform === "win32" ? "npx.cmd" : "npx";
   await execFileAsync(command, args, { cwd: projectDir, maxBuffer: 8 * 1024 * 1024, timeout: 30 * 60 * 1000 });
+  const normalizedPath = outPath.replace(/\.mp4$/i, ".normalized.mp4");
+  await execFileAsync("ffmpeg", [
+    "-y", "-i", outPath, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+    "-af", "loudnorm=I=-14:TP=-1.0:LRA=8", "-c:a", "aac", "-b:a", "192k",
+    "-movflags", "+faststart", normalizedPath,
+  ], { maxBuffer: 8 * 1024 * 1024, timeout: 30 * 60 * 1000 });
+  fs.copyFileSync(normalizedPath, outPath);
+  fs.unlinkSync(normalizedPath);
 }
 
 export async function renderBothFormats({ videoId, scriptObj, voiceResult, visuals, format = "both" }) {
   const durationSec = Math.max(10, Math.ceil(voiceResult.durationSec || 30));
-  const scenes = timeStoryboard(scriptObj.scenes, durationSec);
+  const scenes = timeStoryboard(scriptObj.scenes, durationSec, { words: voiceResult.words, hook: scriptObj.hook });
   const words = voiceResult.words || [];
   const payload = { scriptObj, visuals, words, durationSec, format };
   const hash = computeRenderHash(payload);
@@ -73,9 +111,11 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const { projectDir, scenes: copiedScenes, voiceFile } = prepareProjectAssets(videoId, visuals, voiceResult);
   const propsPath = path.join(outDir, "remotion-props.json");
   const durationFrames = Math.max(300, Math.ceil(durationSec * 30));
+  const narrationById = new Map((scriptObj.scenes || []).map((scene) => [scene.id, scene.narration]));
+  const narratedScenes = copiedScenes.map((scene) => ({ ...scene, narration: narrationById.get(scene.id) || scene.narration || "" }));
   for (const aspect of wanted) {
     const vertical = aspect === "9x16";
-    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(copiedScenes, durationSec), words, voiceFile, vertical };
+    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || "" };
     fs.writeFileSync(propsPath, JSON.stringify(props));
     await renderComposition({ projectDir, composition: vertical ? "AutoVideoVertical" : "AutoVideoWide", outPath: vertical ? out9x16 : out16x9, propsPath, width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, durationFrames });
   }

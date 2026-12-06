@@ -49,6 +49,18 @@ export function checkKillSwitch() {
   return { tripped: false, reason: null };
 }
 
+/** Explicit operator reset after the cause of a trip has been fixed (clears streaks, not strikes). */
+export function resetGuardrails({ clearStrikes = false } = {}) {
+  const state = getGuardrailsState();
+  state.qaFailStreak = 0;
+  state.apiErrorStreak = 0;
+  state.trippedReason = null;
+  if (clearStrikes) state.strikes = 0;
+  state.updatedAt = new Date().toISOString();
+  writeJson(GUARDRAILS_PATH, state);
+  return state;
+}
+
 export function recordQaResult(passed) {
   const state = getGuardrailsState();
   state.qaFailStreak = passed ? 0 : state.qaFailStreak + 1;

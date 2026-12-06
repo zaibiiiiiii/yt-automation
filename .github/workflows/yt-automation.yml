@@ -25,11 +25,11 @@ on:
       model:
         description: "LLM model"
         required: false
-        default: "gemini-2.5-flash"
+        default: "gemini-3.5-flash-lite"
       format:
-        description: "Video format (both | 9x16 | 16x9)"
+        description: "Video format (9x16 | 16x9 | both). Only the vertical file is uploaded."
         required: false
-        default: "both"
+        default: "9x16"
       voice:
         description: "edge-tts voice name"
         required: false
@@ -54,8 +54,8 @@ jobs:
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
-      LLM_MODEL: ${{ github.event.inputs.model || 'gemini-2.5-flash' }}
-      VIDEO_FORMAT: ${{ github.event.inputs.format || 'both' }}
+      LLM_MODEL: ${{ github.event.inputs.model || 'gemini-3.5-flash-lite' }}
+      VIDEO_FORMAT: ${{ github.event.inputs.format || '9x16' }}
       TTS_VOICE: ${{ github.event.inputs.voice || 'en-US-AndrewMultilingualNeural' }}
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +81,7 @@ jobs:
             node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
           fi
       - name: Publish Raw MP4s to Private Release for In-App Video Player
-        if: always()
+        if: always() && github.ref == 'refs/heads/main' && github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -99,7 +99,7 @@ jobs:
             logs/audit/**
           if-no-files-found: ignore
       - name: Persist topic cooldown and guardrail state
-        if: always()
+        if: always() && github.ref == 'refs/heads/main' && github.event.inputs.dry_run != 'true'
         run: |
           if [ -f state/history.json ]; then git add -f state/history.json; fi
           if [ -f state/analytics_weights.json ]; then git add -f state/analytics_weights.json; fi

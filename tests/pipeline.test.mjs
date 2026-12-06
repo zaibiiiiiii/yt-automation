@@ -1,9 +1,11 @@
+import "./_setup.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { ROOT_DIR, readJson, writeJson } from "../src/core/env.mjs";
 import {
+  resetGuardrails,
   canUploadToday,
   checkKillSwitch,
   recordApiResult,
@@ -16,7 +18,8 @@ import { classifyComment } from "../src/modules/moderate.mjs";
 import { routeForApproval } from "../src/modules/router.mjs";
 import { scoreAndSelectTopics } from "../src/modules/scorer.mjs";
 import { enforceClaimSourcing } from "../src/modules/script.mjs";
-import { validateImagesManifest } from "../src/modules/visuals.mjs";
+import { validateVisualManifest } from "../src/modules/visuals.mjs";
+import { alignScenesToWords } from "../src/modules/render.mjs";
 
 test("scorer filters blocklist, dedupes, and respects 14-day buffer", () => {
   const origHistory = readJson("state/history.json", null);
@@ -75,11 +78,11 @@ test("scorer filters blocklist, dedupes, and respects 14-day buffer", () => {
 });
 
 test("script drops unsourced claims", () => {
-  const sources = [{ id: "SRC-1", name: "hn", url: "https://example.com" }];
+  const sources = [{ id: "SRC-1", name: "hn", url: "https://example.com", evidence: "fetched text" }];
   const kept = enforceClaimSourcing(
     [
-      { text: "Verified claim", sourceId: "SRC-1" },
-      { text: "Hallucinated claim", sourceId: "SRC-99" },
+      { text: "Verified claim", sourceIds: ["SRC-1"] },
+      { text: "Hallucinated claim", sourceIds: ["SRC-99"] },
       { text: "No source at all" },
     ],
     sources,
@@ -89,37 +92,31 @@ test("script drops unsourced claims", () => {
   assert.equal(kept[0].text, "Verified claim");
 });
 
-test("visuals rejects year > sceneYear, bad license, missing source, or modern people", () => {
-  assert.throws(() =>
-    validateImagesManifest(
-      [
-        {
-          id: "bad",
-          year: 2024,
-          sceneYear: 1914,
-          license: "unknown",
-          source: "",
-          noModernIdentifiablePeople: false,
-        },
-      ],
-      "test_vid"
-    )
-  );
-
-  const ok = validateImagesManifest(
-    [
-      {
-        id: "good",
-        year: 1914,
-        sceneYear: 1914,
-        license: "PDM",
-        source: "https://openverse.org/1914",
-        noModernIdentifiablePeople: true,
-      },
-    ],
-    "test_vid"
-  );
+test("visual manifest validates licenses and files", () => {
+  assert.throws(() => validateVisualManifest([{ id: "bad", visualQuery: "x", kind: "image", file: "/nope.jpg", license: "unknown" }], "t"));
+  assert.throws(() => validateVisualManifest([{ id: "bad", visualQuery: "x", kind: "video", file: "/nope.mp4", license: "All rights reserved" }], "t"));
+  const dir = fs.mkdtempSync(path.join(ROOT_DIR, "vis-"));
+  const file = path.join(dir, "a.mp4");
+  fs.writeFileSync(file, "x");
+  // Wikimedia CC BY-SA video must be accepted (previously rejected: only "Pexels License" passed)
+  const ok = validateVisualManifest([{ id: "ok", visualQuery: "x", kind: "video", file, license: "CC BY-SA 4.0" }], "t");
   assert.equal(ok.length, 1);
+  assert.equal(validateVisualManifest([{ id: "g", visualQuery: "x", kind: "graphic", file: "", license: "Original motion graphics" }], "t").length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("scene timing follows real word timestamps", () => {
+  const scenes = [{ narration: "one two three four" }, { narration: "five six" }, { narration: "seven eight nine ten" }];
+  const hook = "hook words";
+  const total = 2 + 4 + 2 + 4;
+  const words = Array.from({ length: total }, (_, i) => ({ word: `w${i}`, startSec: i * 0.5, endSec: i * 0.5 + 0.4 }));
+  const timed = alignScenesToWords(scenes, words, hook, 6);
+  assert.equal(timed[0].startSec, 0);
+  // scene 2 begins at word index 2+4 = 6 -> ~3.0s (minus 0.08 lead-in)
+  assert.ok(Math.abs(timed[1].startSec - 2.92) < 0.01, `got ${timed[1].startSec}`);
+  assert.ok(Math.abs(timed[2].startSec - 3.92) < 0.01, `got ${timed[2].startSec}`);
+  assert.equal(timed[2].endSec, 6);
+  assert.equal(alignScenesToWords([{ narration: "" }], words, hook, 6), null);
 });
 
 test("router holds sensitive topics until approved.flag exists", () => {
@@ -165,6 +162,12 @@ test("kill switch trips on strikes, QA streak, API error streak, retention colla
   recordQaResult(false);
   assert.equal(checkKillSwitch().tripped, true);
   recordQaResult(true);
+  assert.equal(checkKillSwitch().tripped, false);
+
+  // Operator reset recovers a tripped streak without hand-editing state files.
+  recordQaResult(false); recordQaResult(false); recordQaResult(false);
+  assert.equal(checkKillSwitch().tripped, true);
+  resetGuardrails();
   assert.equal(checkKillSwitch().tripped, false);
 
   for (let i = 0; i < 5; i++) recordApiResult(false);

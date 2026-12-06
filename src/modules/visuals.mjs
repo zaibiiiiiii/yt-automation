@@ -5,6 +5,7 @@ import { ROOT_DIR } from "../core/env.mjs";
 
 const MAX_CLIP_BYTES = 35 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const VIDEO_LICENSE_RE = /^(Pexels License|CC0|CC BY(?:-SA)?(?:\s|$)|Public domain)/i;
 const USER_AGENT = "VideoStudio/1.0 (+https://yt-automation-ui.vercel.app)";
 
 function safeQuery(value) {
@@ -23,17 +24,18 @@ async function downloadAsset(url, target, maxBytes, acceptedTypes) {
   return { type, bytes: bytes.length };
 }
 
-async function searchPexels(query, outDir, sceneId) {
+async function searchPexels(query, outDir, sceneId, orientation = "landscape") {
   if (!process.env.PEXELS_API_KEY) return null;
+  const targetRatio = orientation === "portrait" ? 0.5625 : 1.78;
   try {
-    const response = await fetch(`https://api.pexels.com/v1/videos/search?query=${encodeURIComponent(safeQuery(query))}&orientation=landscape&size=medium&per_page=8`, {
+    const response = await fetch(`https://api.pexels.com/v1/videos/search?query=${encodeURIComponent(safeQuery(query))}&orientation=${orientation}&size=medium&per_page=8`, {
       headers: { Authorization: process.env.PEXELS_API_KEY }, signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) return null;
     const data = await response.json();
     const candidates = (data.videos || []).flatMap((video) => (video.video_files || []).map((file) => ({ video, file })))
-      .filter(({ file }) => file.link && file.file_type === "video/mp4" && file.width >= 720 && Number(file.file_size || 0) <= MAX_CLIP_BYTES)
-      .sort((a, b) => Math.abs((a.file.width / a.file.height) - 1.78) - Math.abs((b.file.width / b.file.height) - 1.78));
+      .filter(({ file }) => file.link && file.file_type === "video/mp4" && Math.min(file.width, file.height) >= 720 && Number(file.file_size || 0) <= MAX_CLIP_BYTES)
+      .sort((a, b) => Math.abs((a.file.width / a.file.height) - targetRatio) - Math.abs((b.file.width / b.file.height) - targetRatio));
     for (const { video, file } of candidates.slice(0, 4)) {
       const filename = `${sceneId}.mp4`;
       const filepath = path.join(outDir, filename);
@@ -102,14 +104,14 @@ export function validateVisualManifest(manifest, videoId) {
   if (!Array.isArray(manifest) || !manifest.length) throw new Error("Visuals manifest must contain storyboard scenes");
   for (const scene of manifest) {
     if (!scene.id || !scene.visualQuery) throw new Error(`Invalid visual scene in ${videoId}`);
-    if (scene.kind === "video" && (!scene.file || scene.license !== "Pexels License")) throw new Error(`Invalid video attribution for ${scene.id}`);
+    if (scene.kind === "video" && (!scene.file || !VIDEO_LICENSE_RE.test(String(scene.license || "")))) throw new Error(`Invalid video attribution for ${scene.id}`);
     if (scene.kind === "image" && (!scene.file || !["CC0", "PDM"].includes(scene.license))) throw new Error(`Invalid image license for ${scene.id}`);
     if (scene.file && !fs.existsSync(scene.file)) throw new Error(`Missing visual asset ${scene.file}`);
   }
   return manifest;
 }
 
-export async function loadOrCreateManifest(videoId, { topicQuery = "documentary", scenes = [] } = {}) {
+export async function loadOrCreateManifest(videoId, { topicQuery = "documentary", scenes = [], orientation = "landscape" } = {}) {
   const workDir = path.join(ROOT_DIR, "work", videoId);
   const manifestPath = path.join(workDir, "visuals.json");
   if (fs.existsSync(manifestPath)) return validateVisualManifest(JSON.parse(fs.readFileSync(manifestPath, "utf8")), videoId);
@@ -119,7 +121,7 @@ export async function loadOrCreateManifest(videoId, { topicQuery = "documentary"
   for (const [index, scene] of storyboard.entries()) {
     const id = scene.id || `scene_${index + 1}`;
     const query = scene.visualQuery || topicQuery;
-    let asset = scene.visualType === "graphic" ? null : await searchPexels(query, workDir, id);
+    let asset = scene.visualType === "graphic" ? null : await searchPexels(query, workDir, id, orientation);
     if (!asset && scene.visualType === "footage") asset = await searchWikimediaVideo(query, workDir, id);
     if (!asset && scene.visualType !== "footage") asset = await searchOpenverse(query, workDir, id);
     if (!asset && scene.visualType === "footage") asset = await searchOpenverse(query, workDir, id);
