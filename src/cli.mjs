@@ -30,6 +30,14 @@ function getPromptTopic(prompt) {
   );
   if (explicitHeading?.[1]) return explicitHeading[1].trim();
 
+  const aboutPhrase = prompt.match(
+    /\b(?:video|documentary|story|episode)\b[^\n.!?]{0,120}?\b(?:about|on|explaining|covering)\s+([^,\n.;!?]{3,120})/i
+  );
+  if (aboutPhrase?.[1]) return aboutPhrase[1].trim();
+
+  const labeledTopic = prompt.match(/^\s*(?:main\s+)?(?:topic|subject|focus)\s*(?:is|:|—|-)\s*(.{3,120})\s*$/im);
+  if (labeledTopic?.[1]) return labeledTopic[1].trim();
+
   const firstLine = prompt.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "";
   const conciseFirstLine = firstLine
     .replace(/^#{1,6}\s*/, "")
@@ -67,6 +75,8 @@ async function runProduce({ dryRun }) {
     const researchTerms = [
       "ancient civilizations", "climate change", "drought", "collapse", "empire",
       "migration", "little ice age", "medieval climate anomaly", "agriculture",
+      "greenhouse effect", "global temperatures", "sea level rise", "emissions",
+      "fossil fuels", "climate impacts", "carbon dioxide", "renewable energy",
     ].filter((term) => briefLower.includes(term)).slice(0, 5);
     topic = {
       id: `prompt:${crypto.createHash("sha1").update(customPrompt).digest("hex").slice(0, 12)}`,
