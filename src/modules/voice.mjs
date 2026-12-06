@@ -48,13 +48,17 @@ export async function generateVoice(scriptObj, { dryRun = false } = {}) {
     return { masterWav, wordsJson, words, durationSec, provider: ttsProvider };
   } catch (err) {
     if (!dryRun) throw err;
+    const configuredKey = process.env.ELEVENLABS_API_KEY || process.env.OPENAI_API_KEY || "";
+    let safeError = String(err?.message || err);
+    if (configuredKey) safeError = safeError.replaceAll(configuredKey, "[redacted]");
+    safeError = safeError.replace(/sk_[A-Za-z0-9_-]{12,}/g, "[redacted]").slice(0, 320);
     const words = scriptObj.fullNarration.split(/\s+/).map((w, i) => ({
       word: w,
       startSec: Number((i * 0.4).toFixed(3)),
       endSec: Number(((i + 1) * 0.4).toFixed(3)),
     }));
     fs.writeFileSync(wordsJson, JSON.stringify(words, null, 2));
-    auditLog(scriptObj.videoId, "voice", "dry_run_fallback", { wordCount: words.length });
+    auditLog(scriptObj.videoId, "voice", "dry_run_fallback", { provider: process.env.TTS_PROVIDER || "edge", error: safeError, wordCount: words.length });
     return { masterWav, wordsJson, words, durationSec: words.length * 0.4 };
   }
 }
