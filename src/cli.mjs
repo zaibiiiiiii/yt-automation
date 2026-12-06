@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { auditLog } from "./core/audit.mjs";
 import { loadDotEnv } from "./core/env.mjs";
 import { canUploadToday, checkKillSwitch, resetGuardrails } from "./core/guardrails.mjs";
+import { getPromptTopic } from "./core/prompt.mjs";
 import { runAnalyticsFeedback } from "./modules/analytics.mjs";
 import { moderateComments } from "./modules/moderate.mjs";
 import { runQaChecks } from "./modules/qa.mjs";
@@ -22,31 +23,6 @@ function parseArgs(argv) {
     mode: modeArg ? modeArg.split("=")[1] : "full",
     dryRun: argv.includes("--dry-run") || process.env.DRY_RUN === "true",
   };
-}
-
-function getPromptTopic(prompt) {
-  const explicitHeading = prompt.match(
-    /^\s*(?:#{1,6}\s*)?(?:(?:AI\s+)?MASTER\s+PROMPT|TOPIC|SUBJECT|VIDEO IDEA|NICHE)\s*[:—-]\s*(.{3,120})\s*$/im
-  );
-  if (explicitHeading?.[1]) return explicitHeading[1].trim();
-
-  const aboutPhrase = prompt.match(
-    /\b(?:video|documentary|story|episode)\b[^\n.!?]{0,120}?\b(?:about|on|explaining|covering)\s+([^,\n.;!?]{3,120})/i
-  );
-  if (aboutPhrase?.[1]) return aboutPhrase[1].trim();
-
-  const labeledTopic = prompt.match(/^\s*(?:main\s+)?(?:topic|subject|focus)\s*(?:is|:|—|-)\s*(.{3,120})\s*$/im);
-  if (labeledTopic?.[1]) return labeledTopic[1].trim();
-
-  const firstLine = prompt.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "";
-  const conciseFirstLine = firstLine
-    .replace(/^#{1,6}\s*/, "")
-    .replace(/^(?:create|write|make)\s+(?:an?\s+)?(?:video|story|documentary)\s+(?:about|on)\s+/i, "")
-    .trim();
-  if (conciseFirstLine.length >= 8 && conciseFirstLine.length <= 120 && !/^(act as|your task is|instructions?\b)/i.test(conciseFirstLine)) {
-    return conciseFirstLine;
-  }
-  return null;
 }
 
 async function runProduce({ dryRun }) {
@@ -164,7 +140,7 @@ async function main() {
   console.log(`[YT-AUTOMATION] mode=${mode} dryRun=${dryRun}`);
 
   if (mode === "analytics" || mode === "full") {
-    const weights = await runAnalyticsFeedback({ dryRun });
+    const weights = await runAnalyticsFeedback({ dryRun: mode === "analytics" && dryRun });
     console.log(`[ANALYTICS] avgRetention=${weights.avgRetentionPct}%`);
   }
   if (mode === "produce" || mode === "full") {

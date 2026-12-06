@@ -10,6 +10,9 @@
     "full": "node src/cli.mjs --mode=full",
     "reset-guardrails": "node src/cli.mjs --mode=reset",
     "dry-run": "node src/cli.mjs --mode=full --dry-run",
+    "studio:dev": "npm --prefix studio run dev",
+    "studio:build": "npm --prefix studio run build",
+    "studio:lint": "npm --prefix studio run lint",
     "test": "node --test tests/*.test.mjs"
   },
   "engines": {

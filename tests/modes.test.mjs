@@ -65,12 +65,20 @@ test("analytics learning needs a minimum sample, then derives weights", () => {
     youtubeVideoId: `y${i}`, title: i % 2 ? "Why empires collapse quietly" : "Market crash explained", hook: i % 2 ? "Why 3 empires fell?" : "A market story",
     publishAt: `2026-11-0${i + 1}T${i % 2 ? "17" : "14"}:00:00Z`,
   }));
-  const rows = meta.map((m, i) => ({ youtubeVideoId: m.youtubeVideoId, views: 100 + i * 10, avgViewPct: i % 2 ? 60 : 40 }));
+  const rows = meta.map((m, i) => ({
+    youtubeVideoId: m.youtubeVideoId,
+    views: 100 + i * 10,
+    avgViewPct: i % 2 ? 60 : 40,
+    avgViewDurationSec: 20 + i,
+    subscribersGained: i,
+  }));
   assert.equal(computeWeights(rows.slice(0, 3), meta), null);
   const w = computeWeights(rows, meta);
   assert.ok(w.keywordBoosts.empires > 1 && w.keywordBoosts.market < 1);
   assert.ok(w.hookFeatures.hasNumber > 0);
   assert.deepEqual(w.bestHoursUtc, [14, 17]);
+  assert.equal(w.avgViewDurationSec, 22.73);
+  assert.equal(w.subscribersGained, 15);
   assert.ok(learnedBonus("Why 3 empires fell?", { source: "youtube-analytics", hookFeatures: w.hookFeatures }) > 0);
   assert.equal(learnedBonus("x", null), 0);
 });

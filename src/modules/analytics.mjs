@@ -27,6 +27,10 @@ export function computeWeights(rows, metaVideos, { minSample = MIN_SAMPLE } = {}
   const overall = mean(joined.map((r) => r.avgViewPct));
   const totalViews = joined.reduce((s, r) => s + r.views, 0);
   const avgRetentionPct = Number((joined.reduce((s, r) => s + r.avgViewPct * r.views, 0) / totalViews).toFixed(2));
+  const avgViewDurationSec = Number(
+    (joined.reduce((sum, row) => sum + (Number(row.avgViewDurationSec) || 0) * row.views, 0) / totalViews).toFixed(2)
+  );
+  const subscribersGained = joined.reduce((sum, row) => sum + (Number(row.subscribersGained) || 0), 0);
 
   // keyword boosts: words that recur in titles of videos that retain better/worse than average
   const byToken = new Map();
@@ -56,10 +60,30 @@ export function computeWeights(rows, metaVideos, { minSample = MIN_SAMPLE } = {}
   }
   const bestHoursUtc = [...byHour.entries()].filter(([, v]) => v.length >= 2).sort((a, b) => mean(b[1]) - mean(a[1])).slice(0, 3).map(([h]) => h).sort((a, b) => a - b);
 
-  return { avgRetentionPct, keywordBoosts, hookFeatures, bestHoursUtc, sample: joined.length };
+  return { avgRetentionPct, avgViewDurationSec, subscribersGained, keywordBoosts, hookFeatures, bestHoursUtc, sample: joined.length };
 }
 
-/** Pull per-video metrics from YouTube Analytics, learn from them, and write weights for scorer/uploader/hooks. */
+async function loadVideoMetadata(rows, savedVideos) {
+  const byId = new Map((savedVideos || []).filter((video) => video.youtubeVideoId).map((video) => [video.youtubeVideoId, video]));
+  const missingIds = [...new Set(rows.map((row) => row.youtubeVideoId).filter((id) => id && !byId.has(id)))];
+  for (let offset = 0; offset < missingIds.length; offset += 50) {
+    const ids = missingIds.slice(offset, offset + 50);
+    const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${ids.map(encodeURIComponent).join(",")}`;
+    const json = await (await ytFetch(url)).json();
+    for (const video of json.items || []) {
+      if (!video.id) continue;
+      byId.set(video.id, {
+        youtubeVideoId: video.id,
+        title: video.snippet?.title || "",
+        publishAt: video.snippet?.publishedAt || "",
+        hook: "",
+      });
+    }
+  }
+  return [...byId.values()];
+}
+
+/** Pull per-video analytics, enrich titles from the channel, and learn weights. */
 export async function runAnalyticsFeedback({ dryRun = false } = {}) {
   const empty = { source: null, avgRetentionPct: null, bestHoursUtc: [] };
   if (dryRun || !process.env.YT_REFRESH_TOKEN) {
@@ -70,14 +94,27 @@ export async function runAnalyticsFeedback({ dryRun = false } = {}) {
   try {
     const end = new Date().toISOString().slice(0, 10);
     const start = new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10);
-    const url = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start}&endDate=${end}&metrics=views,averageViewPercentage&dimensions=video&sort=-views&maxResults=50`;
+    const url = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start}&endDate=${end}&metrics=views,averageViewPercentage,averageViewDuration,subscribersGained&dimensions=video&sort=-views&maxResults=50`;
     const json = await (await ytFetch(url)).json();
-    rows = (json.rows || []).map((r) => ({ youtubeVideoId: r[0], views: Number(r[1] || 0), avgViewPct: Number(r[2]) }));
+    rows = (json.rows || []).map((r) => ({
+      youtubeVideoId: r[0],
+      views: Number(r[1] || 0),
+      avgViewPct: Number(r[2]),
+      avgViewDurationSec: Number(r[3] || 0),
+      subscribersGained: Number(r[4] || 0),
+    }));
   } catch (error) {
     auditLog("analytics", "feedback", "live_analytics_unavailable", { error: error instanceof Error ? error.message : String(error) });
     return empty;
   }
-  const learned = computeWeights(rows, readJson(META_PATH, { videos: [] }).videos);
+  let metaVideos;
+  try {
+    metaVideos = await loadVideoMetadata(rows, readJson(META_PATH, { videos: [] }).videos);
+  } catch (error) {
+    auditLog("analytics", "feedback", "video_metadata_unavailable", { error: error instanceof Error ? error.message : String(error) });
+    metaVideos = readJson(META_PATH, { videos: [] }).videos;
+  }
+  const learned = computeWeights(rows, metaVideos);
   if (!learned) {
     auditLog("analytics", "feedback", "not_enough_data", { videosWithViews: rows.filter((r) => r.views > 0).length, needed: MIN_SAMPLE });
     return empty;
@@ -85,6 +122,12 @@ export async function runAnalyticsFeedback({ dryRun = false } = {}) {
   recordRetentionMetric(learned.avgRetentionPct);
   const weights = { source: "youtube-analytics", updatedAt: new Date().toISOString(), ...learned };
   writeJson(WEIGHTS_PATH, weights);
-  auditLog("analytics", "feedback", "ok", { sample: learned.sample, avgRetentionPct: learned.avgRetentionPct, bestHoursUtc: learned.bestHoursUtc });
+  auditLog("analytics", "feedback", "ok", {
+    sample: learned.sample,
+    avgRetentionPct: learned.avgRetentionPct,
+    avgViewDurationSec: learned.avgViewDurationSec,
+    subscribersGained: learned.subscribersGained,
+    bestHoursUtc: learned.bestHoursUtc,
+  });
   return weights;
 }

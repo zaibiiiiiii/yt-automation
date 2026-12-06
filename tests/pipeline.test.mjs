@@ -18,7 +18,7 @@ import { classifyComment } from "../src/modules/moderate.mjs";
 import { routeForApproval } from "../src/modules/router.mjs";
 import { scoreAndSelectTopics } from "../src/modules/scorer.mjs";
 import { enforceClaimSourcing } from "../src/modules/script.mjs";
-import { validateVisualManifest } from "../src/modules/visuals.mjs";
+import { loadOrCreateManifest, validateVisualManifest } from "../src/modules/visuals.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
 
 test("scorer filters blocklist, dedupes, and respects 14-day buffer", () => {
@@ -101,8 +101,55 @@ test("visual manifest validates licenses and files", () => {
   // Wikimedia CC BY-SA video must be accepted (previously rejected: only "Pexels License" passed)
   const ok = validateVisualManifest([{ id: "ok", visualQuery: "x", kind: "video", file, license: "CC BY-SA 4.0" }], "t");
   assert.equal(ok.length, 1);
+  const imageFile = path.join(dir, "licensed.jpg");
+  fs.writeFileSync(imageFile, "x");
+  assert.equal(validateVisualManifest([{ id: "image", visualQuery: "x", kind: "image", file: imageFile, license: "CC BY 4.0" }], "t").length, 1);
   assert.equal(validateVisualManifest([{ id: "g", visualQuery: "x", kind: "graphic", file: "", license: "Original motion graphics" }], "t").length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("visual sourcing uses attributed Wikimedia images when stock video is unavailable", async () => {
+  const videoId = "commons_image_test";
+  const workDir = path.join(ROOT_DIR, "work", videoId);
+  fs.rmSync(workDir, { recursive: true, force: true });
+  const realFetch = globalThis.fetch;
+  const oldPexels = process.env.PEXELS_API_KEY;
+  delete process.env.PEXELS_API_KEY;
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith("https://commons.wikimedia.org/w/api.php?")) {
+      return { ok: true, json: async () => ({ query: { pages: [{
+        title: "File:Monarch butterfly.jpg",
+        imageinfo: [{
+          url: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Monarch.jpg/1800px-Monarch.jpg",
+          thumburl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Monarch.jpg/1800px-Monarch.jpg",
+          mime: "image/jpeg", thumbmime: "image/jpeg", size: 1200, thumbsize: 1200,
+          descriptionurl: "https://commons.wikimedia.org/wiki/File:Monarch_butterfly.jpg",
+          extmetadata: { LicenseShortName: { value: "CC BY-SA 4.0" }, Artist: { value: "Test photographer" }, LicenseUrl: { value: "https://creativecommons.org/licenses/by-sa/4.0/" } },
+        }],
+      }] } }) };
+    }
+    if (String(url).startsWith("https://upload.wikimedia.org/")) {
+      return { ok: true, headers: { get: (name) => name === "content-type" ? "image/jpeg" : "3" }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+    }
+    throw new Error(`Unexpected visual request: ${url}`);
+  };
+  try {
+    const manifest = await loadOrCreateManifest(videoId, {
+      topicQuery: "monarch butterfly",
+      scenes: [{ id: "scene_1", visualQuery: "Monarch butterfly on milkweed", visualType: "image" }],
+      orientation: "landscape",
+    });
+    assert.equal(manifest[0].kind, "image");
+    assert.equal(manifest[0].license, "CC BY-SA 4.0");
+    assert.equal(manifest[0].creator, "Test photographer");
+    assert.equal(manifest[0].attributionUrl, "https://commons.wikimedia.org/wiki/File:Monarch_butterfly.jpg");
+    assert.equal(fs.existsSync(manifest[0].file), true);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (oldPexels === undefined) delete process.env.PEXELS_API_KEY;
+    else process.env.PEXELS_API_KEY = oldPexels;
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
 });
 
 test("scene timing follows real word timestamps", () => {

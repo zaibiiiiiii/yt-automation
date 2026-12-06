@@ -6,6 +6,7 @@ import { ROOT_DIR } from "../core/env.mjs";
 const MAX_CLIP_BYTES = 35 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const VIDEO_LICENSE_RE = /^(Pexels License|CC0|CC BY(?:-SA)?(?:\s|$)|Public domain)/i;
+const IMAGE_LICENSE_RE = /^(CC0|PDM|Public domain|CC BY(?:-SA)?(?:\s|$))/i;
 const USER_AGENT = "VideoStudio/1.0 (+https://yt-automation-ui.vercel.app)";
 
 function safeQuery(value) {
@@ -81,6 +82,42 @@ async function searchWikimediaVideo(query, outDir, sceneId) {
   return null;
 }
 
+async function searchWikimediaImage(query, outDir, sceneId) {
+  try {
+    const params = new URLSearchParams({
+      action: "query", generator: "search", gsrsearch: safeQuery(query),
+      gsrnamespace: "6", gsrlimit: "10", prop: "imageinfo",
+      iiprop: "url|size|mime|extmetadata", iiurlwidth: "1800",
+      format: "json", formatversion: "2", maxlag: "5",
+    });
+    const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) return null;
+    const pages = (await response.json())?.query?.pages || [];
+    for (const page of pages) {
+      const info = page.imageinfo?.[0];
+      const meta = info?.extmetadata || {};
+      const license = String(meta.LicenseShortName?.value || meta.UsageTerms?.value || "").replace(/<[^>]*>/g, "").trim();
+      if (!info?.url || !IMAGE_LICENSE_RE.test(license) || Number(info.thumbsize || info.size || 0) > MAX_IMAGE_BYTES) continue;
+      const imageUrl = info.thumburl || info.url;
+      const assetUrl = new URL(imageUrl);
+      const mime = String(info.thumbmime || info.mime || "").toLowerCase();
+      const extension = ({ "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" })[mime];
+      if (assetUrl.hostname !== "upload.wikimedia.org" || !extension || !/^image\//i.test(mime)) continue;
+      const filepath = path.join(outDir, `${sceneId}${extension}`);
+      try {
+        await downloadAsset(imageUrl, filepath, MAX_IMAGE_BYTES, [mime]);
+        const creator = String(meta.Artist?.value || "Wikimedia Commons contributor").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+        const source = info.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, "_"))}`;
+        return { kind: "image", file: filepath, license, source, creator, attributionUrl: source, licenseUrl: meta.LicenseUrl?.value || "" };
+      } catch { /* Try another openly licensed image. */ }
+    }
+  } catch { /* Openverse or designed motion graphics remain available as fallbacks. */ }
+  return null;
+}
+
 async function searchOpenverse(query, outDir, sceneId) {
   try {
     const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(safeQuery(query))}&license=pdm,cc0&page_size=12`;
@@ -105,7 +142,7 @@ export function validateVisualManifest(manifest, videoId) {
   for (const scene of manifest) {
     if (!scene.id || !scene.visualQuery) throw new Error(`Invalid visual scene in ${videoId}`);
     if (scene.kind === "video" && (!scene.file || !VIDEO_LICENSE_RE.test(String(scene.license || "")))) throw new Error(`Invalid video attribution for ${scene.id}`);
-    if (scene.kind === "image" && (!scene.file || !["CC0", "PDM"].includes(scene.license))) throw new Error(`Invalid image license for ${scene.id}`);
+    if (scene.kind === "image" && (!scene.file || !IMAGE_LICENSE_RE.test(String(scene.license || "")))) throw new Error(`Invalid image license for ${scene.id}`);
     if (scene.file && !fs.existsSync(scene.file)) throw new Error(`Missing visual asset ${scene.file}`);
   }
   return manifest;
@@ -123,8 +160,8 @@ export async function loadOrCreateManifest(videoId, { topicQuery = "documentary"
     const query = scene.visualQuery || topicQuery;
     let asset = scene.visualType === "graphic" ? null : await searchPexels(query, workDir, id, orientation);
     if (!asset && scene.visualType === "footage") asset = await searchWikimediaVideo(query, workDir, id);
-    if (!asset && scene.visualType !== "footage") asset = await searchOpenverse(query, workDir, id);
-    if (!asset && scene.visualType === "footage") asset = await searchOpenverse(query, workDir, id);
+    if (!asset && scene.visualType !== "graphic") asset = await searchWikimediaImage(query, workDir, id);
+    if (!asset && scene.visualType !== "graphic") asset = await searchOpenverse(query, workDir, id);
     manifest.push({ id, visualQuery: query, overlayText: scene.overlayText || "", kind: asset?.kind || "graphic", file: asset?.file || "", license: asset?.license || "Original motion graphics", source: asset?.source || "", creator: asset?.creator || "", attributionUrl: asset?.attributionUrl || "", licenseUrl: asset?.licenseUrl || "" });
   }
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
