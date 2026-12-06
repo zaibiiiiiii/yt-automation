@@ -16,7 +16,7 @@ Pipeline: scout/choose a topic → script → voice → visuals → Remotion ren
 - `npm run dry-run` — run the pipeline without YouTube mutations
 - `npm ci --prefix video-project` — install the renderer
 - `npm run studio:dev` — start the dashboard at `http://localhost:3000`
-- `npm run studio:lint` / `npm run studio:build` — validate the dashboard
+- `npm run studio:test` / `npm run studio:lint` / `npm run studio:build` — validate the dashboard
 
 The daily scheduled run creates a preview and does not publish to YouTube. Review it in the dashboard and publish/schedule it there. Explicitly choosing “Create & Schedule” or dispatching a non-dry-run workflow still enables automatic scheduling after QA.
 

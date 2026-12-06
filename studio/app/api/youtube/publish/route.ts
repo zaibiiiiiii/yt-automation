@@ -65,6 +65,7 @@ export async function POST(req: NextRequest) {
         body.description || "Disclosure: Narration and editing include synthetic/AI-assisted media.",
       tags: body.tags || [],
       privacyStatus: body.privacyStatus || "private",
+      madeForKids: body.madeForKids,
       publishAt: body.publishAt || "",
       containsSyntheticMedia: true,
     });

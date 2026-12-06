@@ -2,6 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { getConnectedYouTubeChannel } from "./youtube";
 
+export class WorkflowConfigurationError extends Error {
+  constructor() {
+    super("GITHUB_TOKEN and GITHUB_REPO env vars are required to trigger remote runs");
+    this.name = "WorkflowConfigurationError";
+  }
+}
+
 function getLocalDir(): string | null {
   if (process.env.VERCEL) return null;
   const rel = process.env.AUTOMATION_DIR || "..";
@@ -248,7 +255,7 @@ export async function triggerGitHubWorkflow(opts: {
   const workflow = process.env.GITHUB_WORKFLOW || "yt-automation.yml";
 
   if (!ghToken || !ghRepo) {
-    throw new Error("GITHUB_TOKEN and GITHUB_REPO env vars are required to trigger remote runs");
+    throw new WorkflowConfigurationError();
   }
 
   const res = await fetch(

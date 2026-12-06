@@ -13,6 +13,7 @@
     "studio:dev": "npm --prefix studio run dev",
     "studio:build": "npm --prefix studio run build",
     "studio:lint": "npm --prefix studio run lint",
+    "studio:test": "npm --prefix studio run test",
     "test": "node --test tests/*.test.mjs"
   },
   "engines": {

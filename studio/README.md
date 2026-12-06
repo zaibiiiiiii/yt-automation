@@ -28,4 +28,4 @@ npm run studio:dev
 
 ## Scripts
 
-`npm run dev` · `npm run build` · `npm run lint`
+`npm run dev` · `npm run test` · `npm run build` · `npm run lint`

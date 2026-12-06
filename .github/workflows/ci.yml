@@ -20,5 +20,6 @@ jobs:
       - run: npx tsc --noEmit
         working-directory: video-project
       - run: npm ci --prefix studio
+      - run: npm run studio:test
       - run: npm run studio:lint
       - run: npm run studio:build

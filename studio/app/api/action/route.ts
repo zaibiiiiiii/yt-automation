@@ -3,6 +3,7 @@ import {
   decideQueueItem,
   toggleLocalKillSwitch,
   triggerGitHubWorkflow,
+  WorkflowConfigurationError,
 } from "@/lib/automationClient";
 import { hasSameOrigin } from "@/lib/request-security";
 
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Action failed" },
-      { status: 500 }
+      { status: err instanceof WorkflowConfigurationError ? 503 : 500 }
     );
   }
 }

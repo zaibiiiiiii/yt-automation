@@ -140,6 +140,7 @@ export default function StudioPage() {
   const [publishDescription, setPublishDescription] = useState("");
   const [publishTags, setPublishTags] = useState("");
   const [publishPrivacy, setPublishPrivacy] = useState<"private" | "unlisted" | "public">("private");
+  const [publishMadeForKids, setPublishMadeForKids] = useState(false);
   const [publishAt, setPublishAt] = useState("");
 
   // Upload own video tab
@@ -148,6 +149,7 @@ export default function StudioPage() {
   const [upDesc, setUpDesc] = useState("");
   const [upTags, setUpTags] = useState("history, documentary, shorts");
   const [upPrivacy, setUpPrivacy] = useState<"private" | "unlisted" | "public">("private");
+  const [upMadeForKids, setUpMadeForKids] = useState(false);
   const [upSchedule, setUpSchedule] = useState("");
   const [upSynthetic, setUpSynthetic] = useState(true);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -309,6 +311,7 @@ export default function StudioPage() {
           description: upDesc,
           tags: upTags,
           privacyStatus: upPrivacy,
+          madeForKids: upMadeForKids,
           publishAt: upSchedule ? new Date(upSchedule).toISOString() : "",
           containsSyntheticMedia: upSynthetic,
         }),
@@ -364,6 +367,7 @@ export default function StudioPage() {
           description: publishDescription.trim(),
           tags: publishTags,
           privacyStatus: publishPrivacy,
+          madeForKids: publishMadeForKids,
           publishAt: publishAt ? new Date(publishAt).toISOString() : "",
         }),
       });
@@ -682,6 +686,11 @@ export default function StudioPage() {
                 </button>
               </div>
               <div className="mt-4 space-y-3">
+                {data && data.ghRuns.length === 0 && (
+                  <p role="status" className="rounded-xl border border-white/10 bg-[#07090D] p-4 text-sm text-slate-400">
+                    No workflow runs are available yet. Configure GitHub Actions access, then create a preview to review your first render.
+                  </p>
+                )}
                 {data?.ghRuns.map((r) => {
                   const st = friendlyRunStatus(r.status, r.conclusion, r.hasVideo);
                   return (
@@ -720,6 +729,7 @@ export default function StudioPage() {
                                 setPublishTags("");
                                 setPublishAt("");
                                 setPublishPrivacy("private");
+                                setPublishMadeForKids(niche === "baby-garden");
                               }}
                               className="rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
                             >
@@ -854,6 +864,17 @@ export default function StudioPage() {
                         className="w-full rounded-lg border border-white/10 bg-[#0D1118] px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
                       />
                     </div>
+                    <label className="sm:col-span-2 flex items-start gap-2 text-xs text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={publishMadeForKids}
+                        onChange={(e) => setPublishMadeForKids(e.target.checked)}
+                        className="mt-0.5 accent-amber-400"
+                      />
+                      <span>
+                        Made for kids (select for child-directed videos; this affects YouTube features and ads).
+                      </span>
+                    </label>
                   </div>
                   <button
                     disabled={busy || !data?.youtube?.connected || !publishTitle.trim()}
@@ -868,7 +889,10 @@ export default function StudioPage() {
             )}
 
             <div className="rounded-2xl border border-white/10 bg-[#0D1118] p-6 space-y-4">
-              <h2 className="text-lg font-bold text-white">Want to improve the video?</h2>
+              <h2 className="text-lg font-bold text-white">Revise with feedback</h2>
+              <p className="text-xs leading-relaxed text-slate-400">
+                Feedback creates a new render; it does not change an existing MP4. Keep the original topic prompt and describe the changes you want, then compare the new run above.
+              </p>
               <textarea
                 rows={3}
                 value={feedback}
@@ -987,6 +1011,16 @@ export default function StudioPage() {
                   />
                 </div>
               </div>
+
+              <label className="flex items-start gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={upMadeForKids}
+                  onChange={(e) => setUpMadeForKids(e.target.checked)}
+                  className="mt-0.5 accent-amber-400"
+                />
+                <span>Made for kids (select for child-directed videos; this affects YouTube features and ads).</span>
+              </label>
 
               <label className="flex items-center gap-2 text-xs text-slate-300">
                 <input

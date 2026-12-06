@@ -9,6 +9,7 @@ export interface YouTubeUploadMetadata {
   description: string;
   tags: string[];
   privacyStatus: UploadPrivacy;
+  madeForKids: boolean;
   publishAt?: string;
   containsSyntheticMedia: boolean;
 }
@@ -44,6 +45,7 @@ export function parseUploadMetadata(input: Record<string, unknown>): YouTubeUplo
     description,
     tags,
     privacyStatus: privacyStatus as UploadPrivacy,
+    madeForKids: input.madeForKids === true,
     ...(publishAt ? { publishAt: new Date(publishAt).toISOString() } : {}),
     containsSyntheticMedia: input.containsSyntheticMedia === true || input.synthetic === true || input.synthetic === "true",
   };
@@ -64,7 +66,7 @@ export async function createResumableUploadSession(
 ): Promise<string> {
   const status: Record<string, unknown> = {
     privacyStatus: metadata.publishAt ? "private" : metadata.privacyStatus,
-    selfDeclaredMadeForKids: false,
+    selfDeclaredMadeForKids: metadata.madeForKids,
     containsSyntheticMedia: metadata.containsSyntheticMedia,
   };
   if (metadata.publishAt) status.publishAt = metadata.publishAt;

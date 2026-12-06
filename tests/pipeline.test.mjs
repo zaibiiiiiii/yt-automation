@@ -19,7 +19,15 @@ import { routeForApproval } from "../src/modules/router.mjs";
 import { scoreAndSelectTopics } from "../src/modules/scorer.mjs";
 import { enforceClaimSourcing } from "../src/modules/script.mjs";
 import { loadOrCreateManifest, validateVisualManifest } from "../src/modules/visuals.mjs";
+import { runQaChecks } from "../src/modules/qa.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
+
+test("QA rejects a run with no rendered video files", async () => {
+  await assert.rejects(
+    runQaChecks({ videoId: "missing_render", scriptObj: { fullNarration: "" }, words: [] }, { dryRun: true }),
+    /No rendered video files provided/
+  );
+});
 
 test("scorer filters blocklist, dedupes, and respects 14-day buffer", () => {
   const origHistory = readJson("state/history.json", null);

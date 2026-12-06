@@ -35,6 +35,7 @@ export async function runQaChecks({ videoId, videoPath, videoPaths, voiceWav, sc
   const qaCfg = settings.qa || {};
   const failures = [];
   const targets = [...new Set((videoPaths && videoPaths.length ? videoPaths : [videoPath]).filter(Boolean))];
+  if (!targets.length) failures.push("No rendered video files provided");
 
   if (!Array.isArray(words) || words.length === 0) {
     failures.push("No caption words generated");
