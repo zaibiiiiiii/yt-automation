@@ -81,7 +81,7 @@ jobs:
             node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
           fi
       - name: Publish Raw MP4s to Private Release for In-App Video Player
-        if: always()
+        if: always() && github.ref == 'refs/heads/main' && github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -99,7 +99,7 @@ jobs:
             logs/audit/**
           if-no-files-found: ignore
       - name: Persist topic cooldown and guardrail state
-        if: always()
+        if: always() && github.ref == 'refs/heads/main' && github.event.inputs.dry_run != 'true'
         run: |
           if [ -f state/history.json ]; then git add -f state/history.json; fi
           if [ -f state/analytics_weights.json ]; then git add -f state/analytics_weights.json; fi
