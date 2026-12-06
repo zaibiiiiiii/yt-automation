@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { auditLog } from "../core/audit.mjs";
 import { ROOT_DIR, readJson, writeJson } from "../core/env.mjs";
 import { getNicheProfile } from "../core/niche.mjs";
+import { pickMusic } from "./music.mjs";
 
 const execFileAsync = promisify(execFile);
 const CACHE_PATH = "state/render_cache.json";
@@ -13,7 +14,7 @@ export function computeRenderHash(payload) {
   return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
 }
 
-function prepareProjectAssets(videoId, visuals, voiceResult) {
+function prepareProjectAssets(videoId, visuals, voiceResult, music) {
   const projectDir = path.resolve(ROOT_DIR, process.env.REMOTION_PROJECT_DIR || "video-project");
   const generatedDir = path.join(projectDir, "public", "generated", videoId);
   fs.mkdirSync(generatedDir, { recursive: true });
@@ -31,7 +32,12 @@ function prepareProjectAssets(videoId, visuals, voiceResult) {
     voiceFile = `generated/${videoId}/narration.wav`;
     fs.copyFileSync(voiceResult.masterWav, path.join(projectDir, "public", voiceFile));
   }
-  return { projectDir, scenes, voiceFile };
+  let musicFile = "";
+  if (music?.absolutePath && fs.existsSync(music.absolutePath)) {
+    musicFile = `generated/${videoId}/music${path.extname(music.absolutePath)}`;
+    fs.copyFileSync(music.absolutePath, path.join(projectDir, "public", musicFile));
+  }
+  return { projectDir, scenes, voiceFile, musicFile };
 }
 
 /**
@@ -95,7 +101,9 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const durationSec = Math.max(10, Math.ceil(voiceResult.durationSec || 30));
   const scenes = timeStoryboard(scriptObj.scenes, durationSec, { words: voiceResult.words, hook: scriptObj.hook });
   const words = voiceResult.words || [];
-  const payload = { scriptObj, visuals, words, durationSec, format };
+  const music = pickMusic({ mood: getNicheProfile().musicMood, seed: videoId });
+  const publicMusic = music ? { file: music.file, mood: music.mood, license: music.license, attribution: music.attribution || "" } : undefined;
+  const payload = { scriptObj, visuals, words, durationSec, format, music: publicMusic };
   const hash = computeRenderHash(payload);
   const cache = readJson(CACHE_PATH, {});
   const outDir = path.join(ROOT_DIR, "out", videoId);
@@ -106,22 +114,22 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const allCached = wanted.every((aspect) => fs.existsSync(aspect === "9x16" ? out9x16 : out16x9)) && cache[hash];
   if (allCached) {
     auditLog(videoId, "render", "cache_hit", { hash, format });
-    return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: true };
+    return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: true, music: publicMusic };
   }
 
-  const { projectDir, scenes: copiedScenes, voiceFile } = prepareProjectAssets(videoId, visuals, voiceResult);
+  const { projectDir, scenes: copiedScenes, voiceFile, musicFile } = prepareProjectAssets(videoId, visuals, voiceResult, music);
   const propsPath = path.join(outDir, "remotion-props.json");
   const durationFrames = Math.max(300, Math.ceil(durationSec * 30));
   const narrationById = new Map((scriptObj.scenes || []).map((scene) => [scene.id, scene.narration]));
   const narratedScenes = copiedScenes.map((scene) => ({ ...scene, narration: narrationById.get(scene.id) || scene.narration || "" }));
   for (const aspect of wanted) {
     const vertical = aspect === "9x16";
-    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || getNicheProfile().brandLabel || "", musicFile: process.env.MUSIC_FILE || undefined };
+    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || getNicheProfile().brandLabel || "", musicFile: process.env.MUSIC_FILE || musicFile || undefined };
     fs.writeFileSync(propsPath, JSON.stringify(props));
     await renderComposition({ projectDir, composition: vertical ? "AutoVideoVertical" : "AutoVideoWide", outPath: vertical ? out9x16 : out16x9, propsPath, width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, durationFrames });
   }
   cache[hash] = { out9x16: fs.existsSync(out9x16) ? out9x16 : null, out16x9: fs.existsSync(out16x9) ? out16x9 : null, ts: new Date().toISOString() };
   writeJson(CACHE_PATH, cache);
   auditLog(videoId, "render", "remotion_render_ready", { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : null, out16x9: fs.existsSync(out16x9) ? out16x9 : null, scenes: scenes.length, durationSec, format });
-  return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: false };
+  return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: false, music: publicMusic };
 }

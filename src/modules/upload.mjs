@@ -3,36 +3,48 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { auditLog } from "../core/audit.mjs";
-import { ROOT_DIR, getSettings, readJson } from "../core/env.mjs";
+import { ROOT_DIR, getSettings, readJson, writeJson } from "../core/env.mjs";
+import { getNicheProfile } from "../core/niche.mjs";
 import { canUploadToday, checkKillSwitch, recordUploadQuota } from "../core/guardrails.mjs";
 import { ytFetch } from "../core/youtubeAuth.mjs";
 import { recordPublishedTopic } from "./scorer.mjs";
 
 const execFileAsync = promisify(execFile);
 
-export function computeNextPublishAt() {
+const META_PATH = "state/published_meta.json";
+
+/**
+ * Next free publish slot at one of the best UTC hours. A slot is taken if another upload
+ * is already scheduled in the same hour, so two daily uploads never collide.
+ */
+export function computeNextPublishAt({ now = new Date(), bestHours, taken } = {}) {
   const settings = getSettings();
   const weights = readJson("state/analytics_weights.json", {});
-  const bestHours = weights.source === "youtube-analytics" && weights.bestHoursUtc?.length
+  const hours = bestHours || (weights.source === "youtube-analytics" && weights.bestHoursUtc?.length
     ? weights.bestHoursUtc
-    : settings.defaultBestHoursUtc || [14, 17, 20];
-
-  const now = new Date();
-  const currentHour = now.getUTCHours();
-  const nextHour = bestHours.find((h) => h > currentHour);
-
-  const target = new Date(now);
-  target.setUTCMinutes(0, 0, 0);
-  if (nextHour !== undefined) {
-    target.setUTCHours(nextHour);
-  } else {
-    target.setUTCDate(target.getUTCDate() + 1);
-    target.setUTCHours(bestHours[0]);
+    : settings.defaultBestHoursUtc || [14, 17, 20]);
+  const takenSet = new Set((taken || (readJson(META_PATH, { videos: [] }).videos || []).map((v) => v.publishAt).filter(Boolean))
+    .map((iso) => new Date(iso).toISOString().slice(0, 13)));
+  const earliest = now.getTime() + 30 * 60 * 1000;
+  const sorted = [...hours].sort((x, y) => x - y);
+  for (let day = 0; day < 21; day++) {
+    for (const hour of sorted) {
+      const slot = new Date(now);
+      slot.setUTCDate(slot.getUTCDate() + day);
+      slot.setUTCHours(hour, 0, 0, 0);
+      if (slot.getTime() >= earliest && !takenSet.has(slot.toISOString().slice(0, 13))) return slot.toISOString();
+    }
   }
-  return target.toISOString();
+  throw new Error("No free publish slot in the next 21 days");
 }
 
-export function buildDescription(scriptObj, visuals) {
+export function recordPublishedMeta(entry) {
+  const meta = readJson(META_PATH, { videos: [] });
+  meta.videos = [...(meta.videos || []).filter((v) => v.youtubeVideoId !== entry.youtubeVideoId), entry].slice(-300);
+  writeJson(META_PATH, meta);
+}
+
+export function buildDescription(scriptObj, visuals, music) {
   const sourceLines = (scriptObj.sources || []).map(
     (s, i) => `[${i + 1}] ${s.name}: ${s.url}`
   );
@@ -40,14 +52,15 @@ export function buildDescription(scriptObj, visuals) {
     (v) => `- ${v.id} (${v.license}; ${v.creator || "creator not listed"}): ${v.source}`
   );
   const usesPexels = (visuals || []).some((visual) => visual.license === "Pexels License");
+  const sourceBlock = sourceLines.length ? ["Sources:", ...sourceLines, ""] : [];
   return [
-    scriptObj.hook,
+    scriptObj.hook || scriptObj.title,
     "",
-    "Sources:",
-    ...sourceLines,
-    "",
+    ...(scriptObj.isFiction ? ["This is a work of fiction.", ""] : []),
+    ...sourceBlock,
     "Visual Credits:",
     ...(creditLines.length ? creditLines : ["Original animated motion graphics; no stock media used."]),
+    ...(music?.attribution ? [`Music: ${music.attribution}`] : []),
     ...(usesPexels ? ["Stock footage provided by Pexels: https://www.pexels.com"] : []),
     "",
     "Disclosure: Narration and editing include synthetic/AI-assisted media.",
@@ -73,7 +86,7 @@ async function extractThumbnail(videoPath, thumbPath) {
  * Upload video to YouTube Data API v3 with synthetic disclosure, publishAt, thumbnail, and credits.
  */
 export async function uploadVideo(
-  { videoId, topic, scriptObj, visuals, videoPath },
+  { videoId, topic, scriptObj, visuals, videoPath, music },
   { dryRun = false } = {}
 ) {
   const ks = checkKillSwitch();
@@ -89,7 +102,7 @@ export async function uploadVideo(
   }
 
   const publishAt = computeNextPublishAt();
-  const description = buildDescription(scriptObj, visuals);
+  const description = buildDescription(scriptObj, visuals, music);
   const metadata = {
     snippet: {
       title: scriptObj.title.slice(0, 100),
@@ -150,6 +163,11 @@ export async function uploadVideo(
     );
   }
 
+  recordPublishedMeta({
+    videoId, youtubeVideoId: ytId, publishAt, title: scriptObj.title, hook: scriptObj.hook || "",
+    niche: getNicheProfile().id, contentMode: scriptObj.contentMode || "research",
+    sceneCount: (scriptObj.scenes || []).length, uploadedAt: new Date().toISOString(),
+  });
   recordUploadQuota(getSettings().uploadQuotaCost ?? 1600);
   recordPublishedTopic(topic);
   auditLog(videoId, "upload", "ok", { youtubeVideoId: ytId, publishAt });

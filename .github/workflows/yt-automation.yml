@@ -14,6 +14,10 @@ on:
         description: "Run without live uploads/API mutations"
         required: true
         default: "true"
+      content_mode:
+        description: "How to treat the prompt: research (sourced facts) | script (narrate my exact text) | story (original fiction)"
+        required: false
+        default: "research"
       prompt:
         description: "Custom prompt or narration text"
         required: false
@@ -56,6 +60,9 @@ jobs:
       TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
       COMMERCIAL_MODE: ${{ vars.COMMERCIAL_MODE || 'false' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+      CONTENT_MODE: ${{ github.event.inputs.content_mode || 'research' }}
+      NICHE: ${{ vars.NICHE || 'general' }}
+      BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
       LLM_MODEL: ${{ github.event.inputs.model || 'gemini-3.5-flash-lite' }}
@@ -109,6 +116,7 @@ jobs:
           if [ -f state/analytics_weights.json ]; then git add -f state/analytics_weights.json; fi
           if [ -f state/guardrails.json ]; then git add -f state/guardrails.json; fi
           if [ -f state/quota.json ]; then git add -f state/quota.json; fi
+          if [ -f state/published_meta.json ]; then git add -f state/published_meta.json; fi
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

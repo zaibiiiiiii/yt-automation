@@ -64,8 +64,18 @@ async function runProduce({ dryRun }) {
   }
 
   const customPrompt = (process.env.CUSTOM_PROMPT || "").trim();
+  const contentMode = (process.env.CONTENT_MODE || "research").toLowerCase();
+  if (!["research", "script", "story"].includes(contentMode)) throw new Error(`CONTENT_MODE must be research, script or story (got "${contentMode}")`);
   let topic;
-  if (customPrompt) {
+  if (customPrompt && contentMode !== "research") {
+    const firstLine = customPrompt.split(/\r?\n/).find((l) => l.trim()) || "";
+    const title = (getPromptTopic(customPrompt) || firstLine.replace(/^#+\s*/, "")).slice(0, 100) || "Untitled video";
+    topic = {
+      id: `prompt:${crypto.createHash("sha1").update(contentMode + customPrompt).digest("hex").slice(0, 12)}`,
+      title, researchQuery: title, editorialBrief: "", url: "https://yt-automation-ui.vercel.app",
+      source: "web_ui_prompt", sources: ["web_ui_prompt"], customPrompt, contentMode,
+    };
+  } else if (customPrompt) {
     const editorialBrief = customPrompt.length > 180 ? customPrompt : "";
     const title = editorialBrief ? getPromptTopic(customPrompt) : customPrompt;
     if (editorialBrief && !title) {
@@ -87,6 +97,7 @@ async function runProduce({ dryRun }) {
       source: "web_ui_prompt",
       sources: ["web_ui_prompt"],
       customPrompt: editorialBrief ? "" : customPrompt,
+      contentMode: "research",
     };
   } else {
     const candidates = await scoutTopics({ dryRun });
@@ -95,7 +106,7 @@ async function runProduce({ dryRun }) {
       console.log("[SCORER] No eligible researched topics passed the 14-day cooldown.");
       return;
     }
-    topic = selected[0];
+    topic = { ...selected[0], contentMode: "research" };
   }
   if (!customPrompt) recordTopicAttempt(topic);
   const runKey = process.env.GITHUB_RUN_ID || crypto.randomUUID();
@@ -135,6 +146,7 @@ async function runProduce({ dryRun }) {
       scriptObj,
       visuals,
       videoPath: renderResult.out9x16 || renderResult.out16x9,
+      music: renderResult.music,
     },
     { dryRun }
   );

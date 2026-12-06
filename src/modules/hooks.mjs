@@ -24,9 +24,31 @@ export function scoreHook(text, profile = {}) {
   return Math.max(0, Math.min(10, Number(score.toFixed(2))));
 }
 
+const FEATURE_TESTS = {
+  hasNumber: (h) => /\d/.test(h),
+  isQuestion: (h) => h.includes("?"),
+  isShort: (h) => h.split(/\s+/).filter(Boolean).length <= 10,
+};
+
+/** Bonus (+/-1 max) from retention deltas learned from this channel's own analytics. */
+export function learnedBonus(text, weights) {
+  if (!weights || weights.source !== "youtube-analytics" || !weights.hookFeatures) return 0;
+  let bonus = 0;
+  for (const [name, delta] of Object.entries(weights.hookFeatures)) if (FEATURE_TESTS[name]?.(text)) bonus += delta / 10;
+  return Math.max(-1, Math.min(1, bonus));
+}
+
+/** Pick the best title (<= 70 chars so it is not truncated) among options and the original. */
+export function pickBestTitle(options, originalTitle, profile = {}, weights = null) {
+  const fits = (t) => String(t || "").trim().length > 0 && String(t).trim().length <= 70;
+  const pool = [originalTitle, ...(Array.isArray(options) ? options : [])].filter(fits);
+  if (!pool.length) return String(originalTitle || "").slice(0, 70);
+  return pickBestHook(pool.slice(1), pool[0], profile, weights).best;
+}
+
 /** Choose the strongest hook among LLM options and the original; returns ranking for the audit log. */
-export function pickBestHook(options, originalHook, profile = {}) {
+export function pickBestHook(options, originalHook, profile = {}, weights = null) {
   const pool = [...new Set([originalHook, ...(Array.isArray(options) ? options : [])].map((h) => String(h || "").trim()).filter(Boolean))];
-  const ranked = pool.map((text) => ({ text, score: scoreHook(text, profile) })).sort((a, b) => b.score - a.score);
+  const ranked = pool.map((text) => ({ text, score: Number((scoreHook(text, profile) + learnedBonus(text, weights)).toFixed(2)) })).sort((a, b) => b.score - a.score);
   return { best: ranked[0]?.text || String(originalHook || ""), ranked };
 }
