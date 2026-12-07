@@ -10,7 +10,7 @@ import { pickMusic } from "./music.mjs";
 
 const execFileAsync = promisify(execFile);
 const CACHE_PATH = "state/render_cache.json";
-const RENDER_PROFILE_VERSION = "h264-yuv420p-aac-v1";
+const RENDER_PROFILE_VERSION = "h264-yuv420p-aac-v2";
 export function computeRenderHash(payload) {
   return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
 }
@@ -118,7 +118,7 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const allCached = wanted.every((aspect) => fs.existsSync(aspect === "9x16" ? out9x16 : out16x9)) && cache[hash];
   if (allCached) {
     auditLog(videoId, "render", "cache_hit", { hash, format });
-    return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: true, music: publicMusic };
+    return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: true, music: publicMusic, scenes };
   }
 
   const { projectDir, scenes: copiedScenes, voiceFile, musicFile } = prepareProjectAssets(videoId, visuals, voiceResult, music);
@@ -135,5 +135,5 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   cache[hash] = { out9x16: fs.existsSync(out9x16) ? out9x16 : null, out16x9: fs.existsSync(out16x9) ? out16x9 : null, ts: new Date().toISOString() };
   writeJson(CACHE_PATH, cache);
   auditLog(videoId, "render", "remotion_render_ready", { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : null, out16x9: fs.existsSync(out16x9) ? out16x9 : null, scenes: scenes.length, durationSec, format });
-  return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: false, music: publicMusic };
+  return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: false, music: publicMusic, scenes };
 }

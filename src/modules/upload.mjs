@@ -44,7 +44,30 @@ export function recordPublishedMeta(entry) {
   writeJson(META_PATH, meta);
 }
 
-export function buildDescription(scriptObj, visuals, music) {
+export function formatChapterStamp(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** YouTube only shows chapters when the first mark is 0:00 and at least three marks are 10s apart. */
+export function chapterLines(scenes) {
+  const points = [];
+  for (const scene of Array.isArray(scenes) ? scenes : []) {
+    const t = Math.floor(Number(scene?.startSec));
+    if (!Number.isFinite(t)) continue;
+    if (points.length && t < points[points.length - 1].t + 10) continue;
+    const label = String(scene.overlayText || scene.narration || scene.visualQuery || "").replace(/\s+/g, " ").trim().split(/\s+/).slice(0, 6).join(" ");
+    if (label) points.push({ t, label });
+  }
+  if (!points.length) return [];
+  if (points[0].t !== 0) points.unshift({ t: 0, label: points[0].label });
+  const spaced = [points[0]];
+  for (const point of points.slice(1)) if (point.t >= spaced[spaced.length - 1].t + 10) spaced.push(point);
+  if (spaced.length < 3) return [];
+  return spaced.map((point) => `${formatChapterStamp(point.t)} ${point.label}`);
+}
+
+export function buildDescription(scriptObj, visuals, music, chapters = []) {
   const sourceLines = (scriptObj.sources || []).map(
     (s, i) => `[${i + 1}] ${s.name}: ${s.url}`
   );
@@ -56,6 +79,7 @@ export function buildDescription(scriptObj, visuals, music) {
   return [
     scriptObj.hook || scriptObj.title,
     "",
+    ...(chapters.length ? [...chapters, ""] : []),
     ...(scriptObj.isFiction ? ["This is a work of fiction.", ""] : []),
     ...sourceBlock,
     "Visual Credits:",
@@ -79,7 +103,7 @@ async function extractThumbnail(videoPath, thumbPath) {
  * Upload video to YouTube Data API v3 with synthetic disclosure, publishAt, thumbnail, and credits.
  */
 export async function uploadVideo(
-  { videoId, topic, scriptObj, visuals, videoPath, music },
+  { videoId, topic, scriptObj, visuals, videoPath, music, chapters = [] },
   { dryRun = false } = {}
 ) {
   const ks = checkKillSwitch();
@@ -95,7 +119,7 @@ export async function uploadVideo(
   }
 
   const publishAt = computeNextPublishAt();
-  const description = buildDescription(scriptObj, visuals, music);
+  const description = buildDescription(scriptObj, visuals, music, chapters);
   const metadata = {
     snippet: {
       title: scriptObj.title.slice(0, 100),

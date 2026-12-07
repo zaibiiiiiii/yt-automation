@@ -9,7 +9,7 @@ import { learnedBonus, pickBestTitle } from "../src/modules/hooks.mjs";
 import { pickMusic } from "../src/modules/music.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
 import { generateSourcedScript, splitIntoScenes } from "../src/modules/script.mjs";
-import { computeNextPublishAt } from "../src/modules/upload.mjs";
+import { chapterLines, computeNextPublishAt } from "../src/modules/upload.mjs";
 
 const TEXT = "The fox ran home. It was cold! Nobody saw it leave? By morning the snow had covered everything. The end came quietly.";
 
@@ -91,6 +91,16 @@ test("publish scheduling never double-books a slot", () => {
   assert.equal(computeNextPublishAt({ now, bestHours: [14, 17], taken: [first, "2026-12-07T17:00:00.000Z"] }), "2026-12-08T14:00:00.000Z");
   // too close to now is skipped
   assert.equal(computeNextPublishAt({ now: new Date("2026-12-07T13:45:00Z"), bestHours: [14, 17], taken: [] }), "2026-12-07T17:00:00.000Z");
+});
+
+test("chapters start at 0:00 and keep marks at least 10 seconds apart", () => {
+  assert.deepEqual(chapterLines([
+    { startSec: 0, overlayText: "The hook" },
+    { startSec: 8, narration: "Too soon to mark" },
+    { startSec: 12, overlayText: "The cause" },
+    { startSec: 24, narration: "The result lands here today" },
+  ]), ["0:00 The hook", "0:12 The cause", "0:24 The result lands here today"]);
+  assert.deepEqual(chapterLines([{ startSec: 0, overlayText: "Only" }, { startSec: 12, overlayText: "Two" }]), []);
 });
 
 test("music picker only uses licensed, existing tracks and matches mood", () => {

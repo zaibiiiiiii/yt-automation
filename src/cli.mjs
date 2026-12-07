@@ -11,7 +11,7 @@ import { routeForApproval } from "./modules/router.mjs";
 import { recordTopicAttempt, scoreAndSelectTopics } from "./modules/scorer.mjs";
 import { scoutTopics } from "./modules/scout.mjs";
 import { generateSourcedScript } from "./modules/script.mjs";
-import { uploadVideo } from "./modules/upload.mjs";
+import { chapterLines, uploadVideo } from "./modules/upload.mjs";
 import { loadOrCreateManifest, unmatchedVisualFailure } from "./modules/visuals.mjs";
 import { generateVoice } from "./modules/voice.mjs";
 
@@ -125,6 +125,7 @@ async function runProduce({ dryRun }) {
       visuals,
       videoPath: renderResult.out9x16 || renderResult.out16x9,
       music: renderResult.music,
+      chapters: chapterLines(renderResult.scenes),
     },
     { dryRun }
   );

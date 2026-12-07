@@ -33,39 +33,57 @@ export type AutoVideoProps = {
   musicFile?: string;
 };
 
+const MOVES = ["push", "pull", "panLeft", "punch", "panRight"] as const;
+
+function camera(move: (typeof MOVES)[number], progress: number, vertical: boolean) {
+  const amp = vertical ? 26 : 16;
+  if (move === "pull") return { scale: interpolate(progress, [0, 1], [1, 1.08]), x: 0, y: 0 };
+  if (move === "panLeft") return { scale: 1.12, x: interpolate(progress, [0, 1], [amp, -amp]), y: 0 };
+  if (move === "panRight") return { scale: 1.12, x: interpolate(progress, [0, 1], [-amp, amp]), y: 0 };
+  if (move === "punch") return { scale: interpolate(progress, [0, 1], [1.16, 1.02]), x: 0, y: 0 };
+  return { scale: interpolate(progress, [0, 1], [1.08, 1]), x: 0, y: 0 };
+}
+
 function cardLabel(scene: AutoVideoScene) {
   const line = (scene.overlayText || scene.visualQuery || "").replace(/\s+/g, " ").trim();
   return line.split(" ").slice(0, 8).join(" ");
 }
 
-const Scene: React.FC<{ scene: AutoVideoScene; hook: string; vertical: boolean; brandLabel?: string }> = ({ scene, hook, vertical, brandLabel }) => {
+const Scene: React.FC<{ scene: AutoVideoScene; index: number; hook: string; vertical: boolean; ctaFromSec: number }> = ({ scene, index, hook, vertical, ctaFromSec }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const duration = Math.max(1, (scene.endSec - scene.startSec) * fps);
   const progress = frame / duration;
   const enter = interpolate(frame, [0, 12], [0, 1], { extrapolateRight: "clamp" });
-  const scale = interpolate(progress, [0, 1], [1.06, 1]);
-  const drift = Math.sin(frame / 48) * (vertical ? 10 : 6);
-  const showHook = scene.startSec === 0 && Boolean(hook) && frame < 2.4 * fps;
-  const hasAsset = (scene.kind === "video" || scene.kind === "image") && scene.file;
+  const move = camera(MOVES[index % MOVES.length], progress, vertical);
+  const showHook = scene.startSec === 0 && Boolean(hook) && frame < 2.6 * fps;
+  const inCta = scene.startSec + frame / fps >= ctaFromSec;
+  const hasAsset = (scene.kind === "video" || scene.kind === "image") && Boolean(scene.file);
+  const flash = scene.startSec === 0 ? interpolate(frame, [0, 5], [0.2, 0], { extrapolateRight: "clamp" }) : 0;
+  const hookScale = interpolate(frame, [0, 10], [1.05, 1], { extrapolateRight: "clamp" });
+  const label = scene.overlayText || "";
+  const emphasize = /\d/.test(label) && label.trim().split(/\s+/).length <= 4;
+  const mediaStyle = { width: "100%", height: "100%", objectFit: "cover" as const, filter: "contrast(1.06) saturate(0.92)", transform: `scale(${move.scale}) translate(${move.x}px, ${move.y}px)` };
   return (
     <AbsoluteFill style={{ backgroundColor: "#1a2330", overflow: "hidden" }}>
       {scene.kind === "video" && scene.file ? (
-        <OffthreadVideo src={staticFile(scene.file)} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${scale}) translateX(${drift}px)` }} />
+        <OffthreadVideo src={staticFile(scene.file)} muted style={mediaStyle} />
       ) : scene.kind === "image" && scene.file ? (
-        <Img src={staticFile(scene.file)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${scale}) translate(${drift}px, ${-drift / 2}px)` }} />
+        <Img src={staticFile(scene.file)} style={mediaStyle} />
       ) : (
         <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", background: "linear-gradient(165deg, #314158 0%, #1a2330 72%)", padding: vertical ? 88 : 120 }}>
           <div style={{ width: "100%", maxWidth: vertical ? 900 : 1200, color: "white", fontFamily: "Arial, sans-serif", fontSize: vertical ? 68 : 58, fontWeight: 800, lineHeight: 1.08, textAlign: "center" }}>{cardLabel(scene)}</div>
         </AbsoluteFill>
       )}
-      {hasAsset ? <AbsoluteFill style={{ background: "linear-gradient(180deg,rgba(3,6,11,.45),transparent 28%,rgba(3,6,11,.08) 58%,rgba(3,6,11,.72))" }} /> : null}
-      {brandLabel ? <div style={{ position: "absolute", top: vertical ? 96 : 56, left: vertical ? 64 : 80, right: vertical ? 180 : 80, color: "#f4f7fb", fontFamily: "Arial,sans-serif", fontWeight: 700, fontSize: vertical ? 22 : 18, letterSpacing: 3 }}>{brandLabel.toUpperCase()}</div> : null}
-      {scene.overlayText && !showHook && (
-        <div style={{ position: "absolute", top: vertical ? "22%" : "18%", left: vertical ? 64 : 88, right: vertical ? 180 : 88, color: "white", fontFamily: "Arial,sans-serif", fontSize: vertical ? 58 : 48, fontWeight: 800, lineHeight: 1.02, textTransform: "uppercase", letterSpacing: -1, textShadow: "0 6px 28px #000", transform: `translateY(${(1 - enter) * 18}px)` }}>{scene.overlayText}</div>
-      )}
+      {hasAsset ? <AbsoluteFill style={{ background: "linear-gradient(180deg,rgba(3,6,11,.5),transparent 26%,rgba(3,6,11,.05) 55%,rgba(3,6,11,.62))" }} /> : null}
+      {flash > 0.01 ? <AbsoluteFill style={{ backgroundColor: "#fff", opacity: flash }} /> : null}
       {showHook && (
-        <div style={{ position: "absolute", top: vertical ? "30%" : "28%", left: vertical ? 64 : 88, right: vertical ? 180 : 88, color: "white", fontFamily: "Arial,sans-serif", fontSize: vertical ? 64 : 56, fontWeight: 800, lineHeight: 1.05, textShadow: "0 6px 28px #000" }}>{hook}</div>
+        <div style={{ position: "absolute", top: vertical ? "28%" : "26%", left: vertical ? 64 : 88, right: vertical ? 180 : 88, color: "white", fontFamily: "Arial,sans-serif", fontSize: vertical ? 64 : 56, fontWeight: 800, lineHeight: 1.05, textShadow: "0 6px 28px #000", transform: `scale(${hookScale})`, transformOrigin: "left center" }}>{hook}</div>
+      )}
+      {label && !showHook && !inCta && (
+        <div style={{ position: "absolute", left: vertical ? 64 : 80, right: vertical ? 180 : 80, top: vertical ? 168 : undefined, bottom: vertical ? undefined : 210, opacity: enter, transform: `translateY(${(1 - enter) * 14}px)` }}>
+          <div style={{ display: "inline-block", maxWidth: "100%", background: "rgba(10,14,20,.8)", borderLeft: "4px solid #ffe7a3", padding: emphasize ? "12px 16px" : "8px 14px", color: "white", fontFamily: "Arial, sans-serif", fontWeight: 800, fontSize: emphasize ? (vertical ? 60 : 48) : (vertical ? 30 : 26), lineHeight: 1.12 }}>{label}</div>
+        </div>
       )}
     </AbsoluteFill>
   );
@@ -99,12 +117,29 @@ export const duckedVolume = (words: AutoVideoWord[], fps: number, base: number, 
   return base * interpolate(dist, [0, 0.45], [duck, 1], { extrapolateRight: "clamp" });
 };
 
-export const AutoVideo: React.FC<AutoVideoProps> = ({ hook, scenes, words, voiceFile, vertical, brandLabel, musicFile }) => {
+export const AutoVideo: React.FC<AutoVideoProps> = ({ title, hook, scenes, words, voiceFile, vertical, brandLabel, musicFile }) => {
+  const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const sec = frame / fps;
+  const durationSec = scenes.length ? scenes[scenes.length - 1].endSec : 0;
+  const ctaFromSec = Math.max(0, durationSec - 3);
+  const showCta = durationSec > 8 && sec >= ctaFromSec;
+  const brandIn = interpolate(frame, [0, 16], [0, 1], { extrapolateRight: "clamp" });
+  const progress = durationSec > 0 ? Math.max(0, Math.min(1, sec / durationSec)) : 0;
   return <AbsoluteFill style={{ backgroundColor: "#1a2330" }}>
-    {scenes.map((scene) => <Sequence key={scene.id} from={Math.round(scene.startSec * fps)} durationInFrames={Math.max(1, Math.round((scene.endSec - scene.startSec) * fps))}><Scene scene={scene} hook={hook} vertical={vertical} brandLabel={brandLabel} /></Sequence>)}
+    {scenes.map((scene, index) => <Sequence key={scene.id} from={Math.round(scene.startSec * fps)} durationInFrames={Math.max(1, Math.round((scene.endSec - scene.startSec) * fps))}><Scene scene={scene} index={index} hook={hook} vertical={vertical} ctaFromSec={ctaFromSec} /></Sequence>)}
     <Captions words={words} vertical={vertical} />
+    <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 4, background: "rgba(255,255,255,.22)" }}>
+      <div style={{ width: `${progress * 100}%`, height: "100%", background: "#ffe7a3" }} />
+    </div>
+    {brandLabel && !showCta ? <div style={{ position: "absolute", top: vertical ? 28 : 22, left: vertical ? 64 : 80, right: vertical ? 180 : 80, opacity: brandIn, color: "#f4f7fb", fontFamily: "Arial,sans-serif", fontWeight: 700, fontSize: vertical ? 22 : 18, letterSpacing: 3 }}>{brandLabel.toUpperCase()}</div> : null}
+    {showCta ? <div style={{ position: "absolute", top: vertical ? 148 : 86, left: vertical ? 64 : 80, right: vertical ? 180 : 80 }}>
+      {title ? <div style={{ color: "white", fontFamily: "Arial,sans-serif", fontWeight: 800, fontSize: vertical ? 40 : 34, lineHeight: 1.1, textShadow: "0 4px 18px #000" }}>{title}</div> : null}
+      <div style={{ marginTop: 8, color: "#ffe7a3", fontFamily: "Arial,sans-serif", fontWeight: 700, fontSize: vertical ? 26 : 22 }}>{brandLabel || "Follow for the next one"}</div>
+    </div> : null}
     {voiceFile ? <Audio src={staticFile(voiceFile)} volume={1} /> : null}
     {musicFile ? <Audio src={staticFile(musicFile)} volume={duckedVolume(words, fps, 0.22)} loop /> : null}
+    <Sequence from={0} durationInFrames={Math.round(0.8 * fps)}><Audio src={staticFile("audio/hit.wav")} volume={0.2} /></Sequence>
+    {durationSec > 12 ? <Sequence from={Math.max(0, Math.round((durationSec - 2.6) * fps))} durationInFrames={Math.round(2.4 * fps)}><Audio src={staticFile("audio/riser.wav")} volume={0.12} /></Sequence> : null}
   </AbsoluteFill>;
 };
