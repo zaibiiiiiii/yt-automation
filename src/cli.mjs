@@ -12,7 +12,7 @@ import { recordTopicAttempt, scoreAndSelectTopics } from "./modules/scorer.mjs";
 import { scoutTopics } from "./modules/scout.mjs";
 import { generateSourcedScript } from "./modules/script.mjs";
 import { uploadVideo } from "./modules/upload.mjs";
-import { loadOrCreateManifest } from "./modules/visuals.mjs";
+import { loadOrCreateManifest, unmatchedVisualFailure } from "./modules/visuals.mjs";
 import { generateVoice } from "./modules/voice.mjs";
 
 loadDotEnv();
@@ -93,6 +93,8 @@ async function runProduce({ dryRun }) {
   const voiceResult = await generateVoice(scriptObj, { dryRun });
   const format = process.env.VIDEO_FORMAT || "9x16";
   const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes, orientation: format === "9x16" ? "portrait" : "landscape" });
+  const unmatched = unmatchedVisualFailure(visuals);
+  if (unmatched) throw new Error(`Refusing to render ${videoId}: ${unmatched}. Set PEXELS_API_KEY or use queries that match openly licensed footage. Placeholder cards are not published.`);
   const renderResult = await renderBothFormats(
     { videoId, scriptObj, voiceResult, visuals, format },
     { dryRun }

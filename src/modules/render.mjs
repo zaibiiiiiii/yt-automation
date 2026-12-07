@@ -92,7 +92,8 @@ async function renderComposition({ projectDir, composition, outPath, propsPath, 
   const normalizedPath = outPath.replace(/\.mp4$/i, ".normalized.mp4");
   await execFileAsync("ffmpeg", [
     "-y", "-i", outPath, "-map", "0:v:0", "-map", "0:a:0",
-    "-vf", "scale=out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-color_range", "tv",
+    "-vf", "scale=out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+    "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
     "-af", "loudnorm=I=-14:TP=-1.0:LRA=8", "-c:a", "aac", "-b:a", "192k",
     "-movflags", "+faststart", normalizedPath,
   ], { maxBuffer: 8 * 1024 * 1024, timeout: 30 * 60 * 1000 });

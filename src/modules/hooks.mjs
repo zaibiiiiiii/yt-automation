@@ -1,4 +1,5 @@
 const FILLER_OPENERS = [/^\s*(in this video|welcome|today we|hey guys|let'?s talk|let'?s dive|have you ever wondered)/i];
+const CLICKBAIT = /\b(you won'?t believe|shocking|exposed|gone wrong|must watch)\b/i;
 const TENSION = /\b(never|nobody|no one|secret|why|how|what happened|the real|before|until|last|only|mistake|lost|vanish\w*|collaps\w*|warn\w*|quietly|hidden|wrong|really)\b/gi;
 
 /**
@@ -19,6 +20,7 @@ export function scoreHook(text, profile = {}) {
   score += Math.min(2, tension);
   if (hook.includes("?")) score += 0.5;
   if (FILLER_OPENERS.some((re) => re.test(hook))) score -= 3;
+  if (CLICKBAIT.test(hook)) score -= 2;
   for (const phrase of profile.avoid || []) if (hook.toLowerCase().includes(String(phrase).toLowerCase())) score -= 2;
   if ((hook.match(/!/g) || []).length > 1 || (hook.length > 12 && hook === hook.toUpperCase())) score -= 1.5;
   return Math.max(0, Math.min(10, Number(score.toFixed(2))));

@@ -137,6 +137,15 @@ async function searchOpenverse(query, outDir, sceneId) {
   return null;
 }
 
+/** Refuse a render when most scenes would be the empty placeholder card. */
+export function unmatchedVisualFailure(manifest) {
+  const scenes = Array.isArray(manifest) ? manifest : [];
+  if (scenes.length < 4) return null;
+  const unmatched = scenes.filter((scene) => scene.kind === "graphic" || !scene.file).length;
+  if (unmatched / scenes.length >= 0.5) return `${unmatched} of ${scenes.length} scenes have no licensed footage or image`;
+  return null;
+}
+
 export function validateVisualManifest(manifest, videoId) {
   if (!Array.isArray(manifest) || !manifest.length) throw new Error("Visuals manifest must contain storyboard scenes");
   for (const scene of manifest) {

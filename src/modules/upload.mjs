@@ -69,16 +69,9 @@ export function buildDescription(scriptObj, visuals, music) {
 
 async function extractThumbnail(videoPath, thumbPath) {
   await execFileAsync("ffmpeg", [
-    "-y",
-    "-ss",
-    "00:00:01.000",
-    "-i",
-    videoPath,
-    "-vframes",
-    "1",
-    "-q:v",
-    "2",
-    thumbPath,
+    "-y", "-ss", "1", "-i", videoPath,
+    "-vf", "thumbnail=50,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+    "-frames:v", "1", "-q:v", "2", thumbPath,
   ]);
 }
 

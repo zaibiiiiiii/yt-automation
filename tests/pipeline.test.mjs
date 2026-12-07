@@ -17,9 +17,10 @@ import {
 import { classifyComment } from "../src/modules/moderate.mjs";
 import { routeForApproval } from "../src/modules/router.mjs";
 import { scoreAndSelectTopics } from "../src/modules/scorer.mjs";
-import { enforceClaimSourcing } from "../src/modules/script.mjs";
-import { loadOrCreateManifest, validateVisualManifest } from "../src/modules/visuals.mjs";
-import { browserPlaybackFailures, runQaChecks } from "../src/modules/qa.mjs";
+import { enforceClaimSourcing, enforceSceneSourcing } from "../src/modules/script.mjs";
+import { loadOrCreateManifest, unmatchedVisualFailure, validateVisualManifest } from "../src/modules/visuals.mjs";
+import { browserPlaybackFailures, darkOpeningFailure, runQaChecks } from "../src/modules/qa.mjs";
+import { phraseCaptions } from "../video-project/src/captions.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
 
 test("video QA requires a browser-compatible H.264/AAC MP4", () => {
@@ -51,6 +52,45 @@ test("video QA requires a browser-compatible H.264/AAC MP4", () => {
     }),
     ["container is not MP4", "video resolution is below 720p or unavailable", "audio stream is missing"]
   );
+  assert.deepEqual(
+    browserPlaybackFailures({
+      ...compatibleMedia,
+      streams: [{ ...compatibleMedia.streams[0], color_range: "pc" }, compatibleMedia.streams[1]],
+    }),
+    ["color range pc is full-range; upload must be limited-range TV"]
+  );
+});
+
+test("captions break on punctuation, gaps, and a four-word cap", () => {
+  const words = ["Hello", "there.", "This", "is", "four", "words", "now"].map((word, i) => ({ word, startSec: i * 0.3, endSec: i * 0.3 + 0.2 }));
+  words.push({ word: "later", startSec: 4, endSec: 4.2 });
+  const chunks = phraseCaptions(words);
+  assert.deepEqual(chunks.map((chunk) => chunk.words.map((word) => word.word)), [
+    ["Hello", "there."],
+    ["This", "is", "four", "words"],
+    ["now"],
+    ["later"],
+  ]);
+});
+
+test("research scenes without a fetched source are dropped", () => {
+  const sources = [{ id: "SRC-1", evidence: "fetched text" }];
+  const kept = enforceSceneSourcing([
+    { narration: "Supported.", visualQuery: "lab bench close up", sourceIds: ["SRC-1"] },
+    { narration: "Invented.", visualQuery: "random skyline", sourceIds: ["SRC-99"] },
+    { narration: "Uncited.", visualQuery: "empty street" },
+  ], sources);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].narration, "Supported.");
+});
+
+test("placeholder-heavy storyboards are refused before render", () => {
+  const graphic = { kind: "graphic", file: "" };
+  const image = { kind: "image", file: "a.jpg" };
+  assert.match(unmatchedVisualFailure([graphic, graphic, image, image]), /2 of 4/);
+  assert.equal(unmatchedVisualFailure([image, image, image, graphic]), null);
+  assert.equal(darkOpeningFailure(4.2), "opening is too dark (average luma 4.2; start on a visible frame)");
+  assert.equal(darkOpeningFailure(40), null);
 });
 
 test("QA rejects a run with no rendered video files", async () => {
