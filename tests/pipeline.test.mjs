@@ -89,6 +89,10 @@ test("placeholder-heavy storyboards are refused before render", () => {
   const image = { kind: "image", file: "a.jpg" };
   assert.match(unmatchedVisualFailure([graphic, graphic, image, image]), /2 of 4/);
   assert.equal(unmatchedVisualFailure([image, image, image, graphic]), null);
+  assert.equal(unmatchedVisualFailure(
+    [{ id: "a", kind: "graphic" }, { id: "b", kind: "graphic" }, { id: "c", kind: "image", file: "a.jpg" }, { id: "d", kind: "image", file: "b.jpg" }],
+    [{ id: "a", diagram: { steps: ["Heat", "Expand"] } }, { id: "b", diagram: { steps: ["Before", "After"] } }],
+  ), null);
   assert.equal(darkOpeningFailure(4.2), "opening is too dark (average luma 4.2; start on a visible frame)");
   assert.equal(darkOpeningFailure(40), null);
 });

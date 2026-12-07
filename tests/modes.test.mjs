@@ -8,7 +8,7 @@ import { computeWeights } from "../src/modules/analytics.mjs";
 import { learnedBonus, pickBestTitle } from "../src/modules/hooks.mjs";
 import { pickMusic } from "../src/modules/music.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
-import { generateSourcedScript, splitIntoScenes } from "../src/modules/script.mjs";
+import { generateSourcedScript, normalizeDiagram, splitIntoScenes } from "../src/modules/script.mjs";
 import { chapterLines, computeNextPublishAt } from "../src/modules/upload.mjs";
 
 const TEXT = "The fox ran home. It was cold! Nobody saw it leave? By morning the snow had covered everything. The end came quietly.";
@@ -91,6 +91,35 @@ test("publish scheduling never double-books a slot", () => {
   assert.equal(computeNextPublishAt({ now, bestHours: [14, 17], taken: [first, "2026-12-07T17:00:00.000Z"] }), "2026-12-08T14:00:00.000Z");
   // too close to now is skipped
   assert.equal(computeNextPublishAt({ now: new Date("2026-12-07T13:45:00Z"), bestHours: [14, 17], taken: [] }), "2026-12-07T17:00:00.000Z");
+});
+
+test("diagram labels stay short and comparisons keep two sides", () => {
+  assert.equal(normalizeDiagram({ type: "flow", steps: ["one"] }), null);
+  assert.deepEqual(normalizeDiagram({ type: "compare", steps: ["Warm air rises fast", "Cool air sinks", "extra"] }), { type: "compare", steps: ["Warm air rises fast", "Cool air sinks"] });
+});
+
+test("openrouter sends a fallback list before a single provider", async () => {
+  process.env.OPENROUTER_API_KEY = "test-openrouter";
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const real = globalThis.fetch;
+  let target = "";
+  let body = {};
+  globalThis.fetch = async (url, init = {}) => {
+    target = String(url);
+    body = JSON.parse(init.body);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: "{\"scenes\":[]}" } }] }) };
+  };
+  try {
+    await generateSourcedScript({ title: "Fox", customPrompt: TEXT, contentMode: "script" }, "vid_openrouter");
+    assert.equal(target, "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(body.route, "fallback");
+    assert.ok(body.models.length >= 2);
+    assert.equal(body.models[0], "google/gemini-3.5-flash");
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.OPENROUTER_API_KEY;
+  }
 });
 
 test("chapters start at 0:00 and keep marks at least 10 seconds apart", () => {

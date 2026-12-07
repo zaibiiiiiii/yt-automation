@@ -10,7 +10,7 @@ import { pickMusic } from "./music.mjs";
 
 const execFileAsync = promisify(execFile);
 const CACHE_PATH = "state/render_cache.json";
-const RENDER_PROFILE_VERSION = "h264-yuv420p-aac-v2";
+const RENDER_PROFILE_VERSION = "h264-yuv420p-aac-v3";
 export function computeRenderHash(payload) {
   return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
 }
@@ -124,8 +124,8 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const { projectDir, scenes: copiedScenes, voiceFile, musicFile } = prepareProjectAssets(videoId, visuals, voiceResult, music);
   const propsPath = path.join(outDir, "remotion-props.json");
   const durationFrames = Math.max(300, Math.ceil(durationSec * 30));
-  const narrationById = new Map((scriptObj.scenes || []).map((scene) => [scene.id, scene.narration]));
-  const narratedScenes = copiedScenes.map((scene) => ({ ...scene, narration: narrationById.get(scene.id) || scene.narration || "" }));
+  const scriptById = new Map((scriptObj.scenes || []).map((scene) => [scene.id, scene]));
+  const narratedScenes = copiedScenes.map((scene) => ({ ...scene, narration: scriptById.get(scene.id)?.narration || scene.narration || "", diagram: scriptById.get(scene.id)?.diagram || null }));
   for (const aspect of wanted) {
     const vertical = aspect === "9x16";
     const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || getNicheProfile().brandLabel || "", musicFile: process.env.MUSIC_FILE || musicFile || undefined };

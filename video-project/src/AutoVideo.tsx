@@ -18,6 +18,7 @@ export type AutoVideoScene = {
   endSec: number;
   visualQuery: string;
   overlayText?: string;
+  diagram?: { type: "flow" | "compare"; steps: string[] } | null;
   kind: "video" | "image" | "graphic";
   file?: string;
 };
@@ -49,6 +50,24 @@ function cardLabel(scene: AutoVideoScene) {
   return line.split(" ").slice(0, 8).join(" ");
 }
 
+const FlowWidget: React.FC<{ diagram: NonNullable<AutoVideoScene["diagram"]>; frame: number; vertical: boolean; boxed?: boolean }> = ({ diagram, frame, vertical, boxed = false }) => {
+  const steps = diagram.steps;
+  const compare = diagram.type === "compare";
+  return (
+    <div style={{ display: "flex", flexDirection: compare || !vertical ? "row" : "column", alignItems: "center", justifyContent: "center", gap: vertical ? 14 : 18, width: "100%", padding: boxed ? 18 : 0, borderRadius: boxed ? 22 : 0, background: boxed ? "rgba(10,14,20,.78)" : "transparent", border: boxed ? "1px solid rgba(255,231,163,.35)" : "none" }}>
+      {steps.map((step, index) => {
+        const shown = interpolate(frame, [6 + index * 8, 16 + index * 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+        return (
+          <div key={`${step}-${index}`} style={{ display: "flex", flexDirection: compare || !vertical ? "row" : "column", alignItems: "center", gap: 14, opacity: shown, transform: `translateY(${(1 - shown) * 12}px)` }}>
+            {index > 0 ? <div style={{ width: compare || !vertical ? 28 : 3, height: compare || !vertical ? 3 : 22, background: "#ffe7a3" }} /> : null}
+            <div style={{ minWidth: vertical ? 180 : 150, maxWidth: 280, padding: "12px 16px", borderRadius: 16, background: index === steps.length - 1 ? "#ffe7a3" : "rgba(255,255,255,.1)", color: index === steps.length - 1 ? "#1a2330" : "white", fontFamily: "Arial, sans-serif", fontWeight: 800, fontSize: vertical ? 28 : 24, lineHeight: 1.15, textAlign: "center" }}>{step}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 const Scene: React.FC<{ scene: AutoVideoScene; index: number; hook: string; vertical: boolean; ctaFromSec: number }> = ({ scene, index, hook, vertical, ctaFromSec }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -72,7 +91,7 @@ const Scene: React.FC<{ scene: AutoVideoScene; index: number; hook: string; vert
         <Img src={staticFile(scene.file)} style={mediaStyle} />
       ) : (
         <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", background: "linear-gradient(165deg, #314158 0%, #1a2330 72%)", padding: vertical ? 88 : 120 }}>
-          <div style={{ width: "100%", maxWidth: vertical ? 900 : 1200, color: "white", fontFamily: "Arial, sans-serif", fontSize: vertical ? 68 : 58, fontWeight: 800, lineHeight: 1.08, textAlign: "center" }}>{cardLabel(scene)}</div>
+          {scene.diagram ? <FlowWidget diagram={scene.diagram} frame={frame} vertical={vertical} /> : <div style={{ width: "100%", maxWidth: vertical ? 900 : 1200, color: "white", fontFamily: "Arial, sans-serif", fontSize: vertical ? 68 : 58, fontWeight: 800, lineHeight: 1.08, textAlign: "center" }}>{cardLabel(scene)}</div>}
         </AbsoluteFill>
       )}
       {hasAsset ? <AbsoluteFill style={{ background: "linear-gradient(180deg,rgba(3,6,11,.5),transparent 26%,rgba(3,6,11,.05) 55%,rgba(3,6,11,.62))" }} /> : null}
@@ -80,7 +99,8 @@ const Scene: React.FC<{ scene: AutoVideoScene; index: number; hook: string; vert
       {showHook && (
         <div style={{ position: "absolute", top: vertical ? "28%" : "26%", left: vertical ? 64 : 88, right: vertical ? 180 : 88, color: "white", fontFamily: "Arial,sans-serif", fontSize: vertical ? 64 : 56, fontWeight: 800, lineHeight: 1.05, textShadow: "0 6px 28px #000", transform: `scale(${hookScale})`, transformOrigin: "left center" }}>{hook}</div>
       )}
-      {label && !showHook && !inCta && (
+      {scene.diagram && hasAsset && !showHook && !inCta ? <div style={{ position: "absolute", left: vertical ? 48 : 80, right: vertical ? 160 : 80, top: vertical ? 210 : undefined, bottom: vertical ? undefined : 230 }}><FlowWidget diagram={scene.diagram} frame={frame} vertical={vertical} boxed /></div> : null}
+      {label && !scene.diagram && !showHook && !inCta && (
         <div style={{ position: "absolute", left: vertical ? 64 : 80, right: vertical ? 180 : 80, top: vertical ? 168 : undefined, bottom: vertical ? undefined : 210, opacity: enter, transform: `translateY(${(1 - enter) * 14}px)` }}>
           <div style={{ display: "inline-block", maxWidth: "100%", background: "rgba(10,14,20,.8)", borderLeft: "4px solid #ffe7a3", padding: emphasize ? "12px 16px" : "8px 14px", color: "white", fontFamily: "Arial, sans-serif", fontWeight: 800, fontSize: emphasize ? (vertical ? 60 : 48) : (vertical ? 30 : 26), lineHeight: 1.12 }}>{label}</div>
         </div>

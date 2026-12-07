@@ -93,7 +93,7 @@ async function runProduce({ dryRun }) {
   const voiceResult = await generateVoice(scriptObj, { dryRun });
   const format = process.env.VIDEO_FORMAT || "9x16";
   const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes, orientation: format === "9x16" ? "portrait" : "landscape" });
-  const unmatched = unmatchedVisualFailure(visuals);
+  const unmatched = unmatchedVisualFailure(visuals, scriptObj.scenes);
   if (unmatched) throw new Error(`Refusing to render ${videoId}: ${unmatched}. Set PEXELS_API_KEY or use queries that match openly licensed footage. Placeholder cards are not published.`);
   const renderResult = await renderBothFormats(
     { videoId, scriptObj, voiceResult, visuals, format },
