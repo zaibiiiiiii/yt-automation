@@ -87,7 +87,8 @@ async function searchOpenverse(query, outDir, sceneId) {
     const response = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(15_000) });
     if (!response.ok) return null;
     const data = await response.json();
-    for (const item of data.results || []) {
+    const results = [...(data.results || [])].sort((a, b) => Number(/\.png($|\?)/i.test(a.url || "")) - Number(/\.png($|\?)/i.test(b.url || "")));
+    for (const item of results) {
       if (!item.url || !["pdm", "cc0"].includes(String(item.license || "").toLowerCase())) continue;
       const extension = item.url.toLowerCase().includes(".png") ? "png" : "jpg";
       const filepath = path.join(outDir, `${sceneId}.${extension}`);
@@ -114,6 +115,9 @@ async function searchWikimediaImage(query, outDir, sceneId) {
     });
     if (!response.ok) return null;
     const pages = (await response.json())?.query?.pages || [];
+    // JPEGs first: transparent PNGs from Commons often carry a baked-in checkerboard
+    // pattern that reads as an unfinished asset on screen.
+    pages.sort((a, b) => Number(/png$/i.test(a?.imageinfo?.[0]?.mime || "")) - Number(/png$/i.test(b?.imageinfo?.[0]?.mime || "")));
     for (const page of pages) {
       const info = page.imageinfo?.[0];
       const meta = info?.extmetadata || {};

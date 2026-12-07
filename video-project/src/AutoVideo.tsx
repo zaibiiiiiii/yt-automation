@@ -126,10 +126,10 @@ const Scene: React.FC<{
               style={{ width: "110%", height: "110%", objectFit: "cover", filter: "blur(34px) brightness(.5) saturate(1.15)", transform: `scale(${1.05 + kb.scale * 0.04})`, marginLeft: "-5%", marginTop: "-5%" }}
             />
           </AbsoluteFill>
-          <AbsoluteFill style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <AbsoluteFill style={{ display: "flex", alignItems: "center", justifyContent: "center", paddingTop: vertical ? "9%" : "6%" }}>
             <Img
               src={staticFile(scene.file)}
-              style={{ maxWidth: vertical ? "94%" : "88%", maxHeight: vertical ? "62%" : "78%", objectFit: "contain", transform: `scale(${kb.scale}) translate(${kb.x / 2}px, ${kb.y / 2}px)`, boxShadow: "0 40px 120px rgba(0,0,0,.65)", borderRadius: 10 }}
+              style={{ maxWidth: vertical ? "94%" : "88%", maxHeight: vertical ? "58%" : "68%", objectFit: "contain", transform: `scale(${kb.scale}) translate(${kb.x / 2}px, ${kb.y / 2}px)`, boxShadow: "0 40px 120px rgba(0,0,0,.65)", borderRadius: 10 }}
             />
           </AbsoluteFill>
         </>
@@ -400,7 +400,7 @@ function useDuckedVolume(words: AutoVideoWord[], totalFrames: number, fps: numbe
   }, [words, totalFrames, fps, speaking, idle]);
 }
 
-export const AutoVideo: React.FC<AutoVideoProps> = ({ title, hook, scenes, words, voiceFile, vertical, brandLabel }) => {
+export const AutoVideo: React.FC<AutoVideoProps> = ({ hook, scenes, words, voiceFile, vertical, brandLabel }) => {
   const { fps, durationInFrames } = useVideoConfig();
   const bedVolume = useDuckedVolume(words || [], durationInFrames, fps);
   return (
@@ -411,23 +411,6 @@ export const AutoVideo: React.FC<AutoVideoProps> = ({ title, hook, scenes, words
         </Sequence>
       ))}
       <Captions words={words || []} vertical={vertical} />
-      {title ? (
-        <div
-          style={{
-            position: "absolute",
-            top: 34,
-            right: 46,
-            color: "rgba(255,255,255,.45)",
-            fontSize: 17,
-            fontFamily: FONT_BODY,
-            fontWeight: 600,
-            letterSpacing: 2,
-            textShadow: "0 2px 10px #000",
-          }}
-        >
-          {title}
-        </div>
-      ) : null}
       {voiceFile ? <Audio src={staticFile(voiceFile)} volume={1} /> : null}
       <Audio src={staticFile("audio/drone.wav")} volume={(f) => bedVolume(f)} loop />
       {scenes.slice(1).map((scene) => (
