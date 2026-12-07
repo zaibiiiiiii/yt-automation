@@ -133,14 +133,21 @@ export function normalizeDiagram(value) {
 
 async function callOpenRouterJson({ model, prompt, temperature }) {
   const models = openRouterModels(model);
+  const maxTokens = Math.max(256, Number(process.env.OPENROUTER_MAX_TOKENS) || 2000);
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
+    headers: {
+      Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://yt-automation-ui.vercel.app",
+      "X-Title": "Video Studio",
+    },
     body: JSON.stringify({
       model: models[0],
       models,
       route: "fallback",
       response_format: { type: "json_object" },
+      max_tokens: maxTokens,
       temperature,
       messages: [{ role: "user", content: prompt }],
     }),
@@ -156,6 +163,7 @@ async function callMultiModelJson({ model, prompt, temperature = 0.4 }) {
     try {
       return await callOpenRouterJson({ model, prompt, temperature });
     } catch (error) {
+      console.error("[OPENROUTER]", error?.message || error);
       if (!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY) throw error;
     }
   }
@@ -171,7 +179,7 @@ async function callMultiModelJson({ model, prompt, temperature = 0.4 }) {
       if (!res.ok) {
         const body = (await res.text()).slice(0, 300);
         const err = new Error(`Gemini ${id} error ${res.status}: ${body}`);
-        err.unavailable = res.status === 404 || res.status === 400;
+        err.unavailable = res.status === 404 || res.status === 400 || res.status === 503;
         throw err;
       }
       const data = await res.json();

@@ -106,9 +106,11 @@ test("openrouter sends a fallback list before a single provider", async () => {
   const real = globalThis.fetch;
   let target = "";
   let body = {};
+  let headers = {};
   globalThis.fetch = async (url, init = {}) => {
     target = String(url);
     body = JSON.parse(init.body);
+    headers = init.headers || {};
     return { ok: true, json: async () => ({ choices: [{ message: { content: "{\"scenes\":[]}" } }] }) };
   };
   try {
@@ -118,6 +120,8 @@ test("openrouter sends a fallback list before a single provider", async () => {
     assert.ok(body.models.length >= 2);
     assert.equal(body.models[0], "openai/gpt-4o-mini");
     assert.equal(body.model, "openai/gpt-4o-mini");
+    assert.equal(body.max_tokens, 2000);
+    assert.equal(headers["HTTP-Referer"], "https://yt-automation-ui.vercel.app");
   } finally {
     globalThis.fetch = real;
     delete process.env.OPENROUTER_API_KEY;
