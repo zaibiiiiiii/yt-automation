@@ -131,6 +131,8 @@ export default function StudioPage() {
   const [niche, setNiche] = useState("general");
   const [model, setModel] = useState("google/gemini-3.5-flash");
   const [writerGroups, setWriterGroups] = useState<WriterGroup[]>(fallbackWriterGroups());
+  const [modelQuery, setModelQuery] = useState("");
+  const [modelCatalogNote, setModelCatalogNote] = useState("Built-in OpenRouter list");
   const [format, setFormat] = useState("both");
   const [voice, setVoice] = useState("en-US-AndrewMultilingualNeural");
   const [voicePreviewPlaying, setVoicePreviewPlaying] = useState(false);
@@ -248,10 +250,14 @@ export default function StudioPage() {
   }, [load]);
 
   useEffect(() => {
-    void fetch("/api/models", { cache: "no-store" })
+    void fetch("/api/models", { cache: "no-store", credentials: "same-origin" })
       .then((res) => (res.ok ? res.json() : null))
-      .then((json: { groups?: WriterGroup[] } | null) => {
-        if (Array.isArray(json?.groups) && json.groups.length) setWriterGroups(json.groups);
+      .then((json: { groups?: WriterGroup[]; fallback?: boolean } | null) => {
+        if (Array.isArray(json?.groups) && json.groups.length) {
+          setWriterGroups(json.groups);
+          const count = json.groups.reduce((sum, group) => sum + group.models.length, 0);
+          setModelCatalogNote(json.fallback ? `Built-in OpenRouter list (${count})` : `Live OpenRouter catalog (${count})`);
+        }
       })
       .catch(() => {});
   }, []);
@@ -575,26 +581,39 @@ export default function StudioPage() {
             <p className="-mt-2 text-xs leading-relaxed text-slate-500">Each run researches live sources, writes a scene-by-scene script, and renders timed captions, motion graphics, and sourced visuals. It looks for licensed video clips on Wikimedia Commons and uses web images or original graphics when no suitable clip is available. Prompts can be up to 50,000 characters.</p>
 
             <div>
-              <label htmlFor="ai-writer" className="block text-xs font-medium text-slate-300 mb-1.5">AI writer</label>
-              <select
-                id="ai-writer"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                style={{ colorScheme: "dark" }}
-                className="w-full rounded-lg border border-white/10 bg-[#07090D] px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
-              >
-                {writerGroups.flatMap((group) => group.models).some((item) => item.id === model) ? null : <option value={model}>{model}</option>}
-                {writerGroups.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.models.map((item) => (
-                      <option key={`${group.label}-${item.id}`} value={item.id} className="bg-white text-slate-900">
-                        {item.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <p className="mt-1 text-[11px] leading-4 text-slate-500">OpenRouter tries the model you pick, then falls back if that one is busy. Exact prompt skips the rewrite.</p>
+              <label htmlFor="ai-writer-search" className="block text-xs font-medium text-slate-300 mb-1.5">OpenRouter model</label>
+              <p className="mb-2 font-mono text-[11px] text-amber-300">{model}</p>
+              <input
+                id="ai-writer-search"
+                value={modelQuery}
+                onChange={(e) => setModelQuery(e.target.value)}
+                placeholder="Search google/gemini, openai/gpt, anthropic/claude…"
+                className="mb-2 w-full rounded-lg border border-white/10 bg-[#07090D] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-white/10 bg-[#07090D]">
+                {writerGroups.map((group) => {
+                  const q = modelQuery.trim().toLowerCase();
+                  const items = group.models.filter((item) => !q || `${item.id} ${item.name} ${group.label}`.toLowerCase().includes(q));
+                  if (!items.length) return null;
+                  return (
+                    <div key={group.label}>
+                      <div className="sticky top-0 bg-[#10141c] px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{group.label}</div>
+                      {items.map((item) => (
+                        <button
+                          key={`${group.label}-${item.id}`}
+                          type="button"
+                          onClick={() => setModel(item.id)}
+                          className={`flex w-full flex-col items-start gap-0.5 border-t border-white/5 px-3 py-2 text-left ${model === item.id ? "bg-amber-400 text-slate-950" : "text-white hover:bg-white/5"}`}
+                        >
+                          <span className="text-sm font-semibold">{item.name}</span>
+                          <span className={`font-mono text-[11px] ${model === item.id ? "text-slate-800" : "text-slate-400"}`}>{item.id}</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-[11px] leading-4 text-slate-500">{modelCatalogNote}. OpenRouter tries this id first, then your fallback list if it is busy.</p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

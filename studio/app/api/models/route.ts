@@ -9,8 +9,10 @@ export async function GET() {
     return NextResponse.json({ groups: cached.groups });
   }
   try {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (process.env.OPENROUTER_API_KEY) headers.Authorization = `Bearer ${process.env.OPENROUTER_API_KEY}`;
     const response = await fetch("https://openrouter.ai/api/v1/models", {
-      headers: { Accept: "application/json" },
+      headers,
       signal: AbortSignal.timeout(12_000),
     });
     if (!response.ok) throw new Error(`OpenRouter models ${response.status}`);

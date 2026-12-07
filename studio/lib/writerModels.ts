@@ -51,19 +51,28 @@ type OpenRouterModel = {
   architecture?: { output_modalities?: string[] };
 };
 
-export function isWriterModel(model: OpenRouterModel) {
-  const id = String(model.id || "");
+function asOpenRouterModel(value: unknown): OpenRouterModel | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as OpenRouterModel;
+  return typeof item.id === "string" || item.id === undefined ? item : null;
+}
+
+export function isWriterModel(model: unknown) {
+  const item = asOpenRouterModel(model);
+  if (!item) return false;
+  const id = String(item.id || "");
   if (!id.includes("/") || id.startsWith("~") || /:(batch|tee)$/.test(id)) return false;
   if (/(^|\/|:).*(image|lyria|audio|whisper|embed|moderation|tts|nano-banana)/i.test(id)) return false;
-  const outputs = model.architecture?.output_modalities || [];
+  const outputs = item.architecture?.output_modalities || [];
   return !outputs.length || outputs.includes("text");
 }
 
-export function catalogWriterModels(raw: OpenRouterModel[]): WriterGroup[] {
+export function catalogWriterModels(raw: unknown[]): WriterGroup[] {
   const seen = new Set<string>();
   const models: WriterModel[] = [];
-  for (const item of raw) {
-    if (!isWriterModel(item) || seen.has(item.id || "")) continue;
+  for (const value of raw) {
+    const item = asOpenRouterModel(value);
+    if (!item || !isWriterModel(item) || seen.has(item.id || "")) continue;
     seen.add(item.id as string);
     models.push({ id: item.id as string, name: String(item.name || item.id).replace(/^[^:]+:\s*/, "") });
   }
@@ -90,9 +99,9 @@ export function catalogWriterModels(raw: OpenRouterModel[]): WriterGroup[] {
   }
 
   return [
-    { label: "Recommended", models: recommended },
+    { label: "OpenRouter · Recommended", models: recommended },
     ...[...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([label, items]) => ({
-      label,
+      label: `OpenRouter · ${label}`,
       models: items.sort((a, b) => a.name.localeCompare(b.name)),
     })),
   ];

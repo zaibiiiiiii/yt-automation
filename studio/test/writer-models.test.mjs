@@ -16,7 +16,7 @@ test("writer catalog keeps chat models and drops image or batch endpoints", () =
     { id: "google/gemini-3.1-flash-image", name: "Nano Banana" },
   ]);
   const ids = groups.flatMap((group) => group.models.map((model) => model.id));
-  assert.equal(groups[0].label, "Recommended");
+  assert.equal(groups[0].label, "OpenRouter · Recommended");
   assert.ok(ids.includes("google/gemini-3.5-flash"));
   assert.ok(ids.includes("anthropic/claude-sonnet-4.6"));
   assert.ok(ids.includes("deterministic-offline"));
