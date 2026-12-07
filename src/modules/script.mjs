@@ -170,21 +170,27 @@ async function searchWikipediaSummaries(query) {
   return found;
 }
 
+async function researchWikipediaWithRetry(query) {
+  const found = [];
+  for (let attempt = 0; attempt < 2 && found.length === 0; attempt++) {
+    try {
+      // One retry: a transient Wikipedia hiccup must not fail the whole run.
+      found.push(...(await searchWikipediaSummaries(query)));
+    } catch { /* The source gate below will stop an unresearched prompt from being fabricated. */ }
+    if (found.length === 0 && attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  return found;
+}
+
 export async function generateSourcedScript(topic, videoId, { model = process.env.LLM_MODEL || "gemini-3.5-flash-lite" } = {}) {
   const creativeRequested = isCreativeRequest(topic.customPrompt || topic.editorialBrief);
   const rawSources = creativeRequested ? [] : (topic.sourceItems || []).filter((item) => item.url).slice(0, 5);
   if (!creativeRequested && (topic.customPrompt || topic.editorialBrief)) {
     const searchQuery = topic.researchQuery || topic.title || topic.customPrompt;
-    for (let attempt = 0; attempt < 2 && rawSources.length === 0; attempt++) {
-      try {
-        // One retry: a transient Wikipedia hiccup must not fail the whole run.
-        rawSources.push(...(await searchWikipediaSummaries(searchQuery)));
-      } catch { /* The source gate below will stop an unresearched prompt from being fabricated. */ }
-      if (rawSources.length === 0 && attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
+    rawSources.push(...(await researchWikipediaWithRetry(searchQuery)));
   }
   const researched = await Promise.all(rawSources.map((source) => source.evidence ? Promise.resolve(source) : researchArticle(source)));
-  const sources = researched.map((source, i) => ({ id: `SRC-${i + 1}`, name: source.source || source.title || "Web source", title: source.title || topic.title, url: source.url, evidence: source.evidence }));
+  let sources = researched.map((source, i) => ({ id: `SRC-${i + 1}`, name: source.source || source.title || "Web source", title: source.title || topic.title, url: source.url, evidence: source.evidence }));
   if (model === "deterministic-offline" && topic.customPrompt) {
     const words = topic.customPrompt.trim().split(/\s+/);
     const sceneCount = Math.min(8, Math.max(4, Math.ceil(words.length / 9)));
@@ -197,7 +203,16 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
     auditLog(videoId, "script", "exact_prompt_storyboard_ready", { sceneCount: scenes.length });
     return scriptObj;
   }
-  const usable = sources.filter((source) => source.evidence);
+  let usable = sources.filter((source) => source.evidence);
+  if (!usable.length && !creativeRequested) {
+    // Trending topics often link to PDFs or pages that cannot be fetched as text;
+    // research them from Wikipedia instead of failing the run.
+    const wiki = await researchWikipediaWithRetry(topic.researchQuery || topic.title);
+    if (wiki.length) {
+      sources = wiki.map((source, i) => ({ id: `SRC-${i + 1}`, name: source.source || "Wikipedia reference", title: source.title || topic.title, url: source.url, evidence: source.evidence }));
+      usable = sources;
+    }
+  }
   if (!usable.length && !creativeRequested) throw new Error(`Could not retrieve readable source material for “${topic.title}”; no researched video was generated.`);
 
   const sourcePacket = usable.map((source) => `${source.id} | ${source.title} | ${source.url}\n${source.evidence}`).join("\n\n--- SOURCE ---\n\n");
