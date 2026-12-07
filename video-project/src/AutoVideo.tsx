@@ -84,26 +84,24 @@ function chunkWords(words: AutoVideoWord[], maxWords: number) {
   return chunks;
 }
 
-/** Scene-level enter/exit envelope: soft luminance dip + scale settle = clean transitions. */
-function sceneEnvelope(frame: number, durationFrames: number, isLast: boolean) {
-  const fadeIn = interpolate(frame, [0, 9], [0, 1], { extrapolateRight: "clamp" });
-  const fadeOut = isLast ? 1 : interpolate(frame, [durationFrames - 7, durationFrames - 1], [1, 0.12], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  return { opacity: Math.min(fadeIn, fadeOut) };
+/** Scene-level enter envelope for TEXT only: quick rise, never a full-frame dip
+ *  (fading the whole frame toward the dark background trips the black-frame QA gate). */
+function textEnter(frame: number) {
+  return interpolate(frame, [0, 8], [0, 1], { extrapolateRight: "clamp" });
 }
 
 const Scene: React.FC<{
   scene: AutoVideoScene;
   index: number;
-  total: number;
   hook: string;
   vertical: boolean;
   brandLabel?: string;
-}> = ({ scene, index, total, hook, vertical, brandLabel }) => {
+}> = ({ scene, index, hook, vertical, brandLabel }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const durationFrames = Math.max(1, Math.round((scene.endSec - scene.startSec) * fps));
   const kb = kenBurns(frame, durationFrames, index);
-  const env = sceneEnvelope(frame, durationFrames, index === total - 1);
+  const textIn = textEnter(frame);
   const isHookScene = scene.startSec < 4 && index === 0;
 
   const overlayWords = React.useMemo(
@@ -112,7 +110,7 @@ const Scene: React.FC<{
   );
 
   return (
-    <AbsoluteFill style={{ backgroundColor: "#06090f", overflow: "hidden", opacity: env.opacity }}>
+    <AbsoluteFill style={{ backgroundColor: "#0a1018", overflow: "hidden" }}>
       {/* ---- visual layer ---- */}
       {scene.kind === "video" && scene.file ? (
         <OffthreadVideo
@@ -217,7 +215,7 @@ const Scene: React.FC<{
             fontWeight: 700,
             fontSize: vertical ? 24 : 19,
             letterSpacing: 5,
-            opacity: interpolate(frame, [0, 14], [0, 1], { extrapolateRight: "clamp" }),
+            opacity: textIn,
           }}
         >
           <span style={{ width: 42, height: 2.5, background: GOLD }} />
@@ -413,7 +411,7 @@ export const AutoVideo: React.FC<AutoVideoProps> = ({ hook, scenes, words, voice
     <AbsoluteFill style={{ backgroundColor: "#06090f" }}>
       {scenes.map((scene, index) => (
         <Sequence key={scene.id} from={Math.round(scene.startSec * fps)} durationInFrames={Math.max(1, Math.round((scene.endSec - scene.startSec) * fps))}>
-          <Scene scene={scene} index={index} total={scenes.length} hook={hook} vertical={vertical} brandLabel={brandLabel} />
+          <Scene scene={scene} index={index} hook={hook} vertical={vertical} brandLabel={brandLabel} />
         </Sequence>
       ))}
       <Captions words={words || []} vertical={vertical} />
