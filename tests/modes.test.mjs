@@ -49,6 +49,53 @@ test("STORY mode is labelled fiction and needs no sources (mocked LLM)", async (
   } finally { globalThis.fetch = real; delete process.env.GEMINI_API_KEY; }
 });
 
+test("story mode keeps scenes that omit visualQuery instead of aborting", async () => {
+  process.env.OPENROUTER_API_KEY = "x";
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: JSON.stringify({
+      title: "Green Light", hook: "Five red lights hang over the grid", hookOptions: ["Five red lights hang over the grid"],
+      scenes: Array.from({ length: 6 }, (_, i) => ({ narration: `The car hits lap ${i + 1} with no lift.`, visualQuery: "", visualType: "image" })),
+    }) } }] }),
+  });
+  try {
+    const script = await generateSourcedScript({ title: "F1", customPrompt: "motivational f1 race", contentMode: "story" }, "vid_story_vq", { model: "openai/gpt-4o-mini" });
+    assert.ok(script.scenes.length >= 4);
+    assert.ok(script.scenes.every((s) => s.visualQuery));
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
+test("story mode still completes when the model returns two scenes", async () => {
+  process.env.OPENROUTER_API_KEY = "x";
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: JSON.stringify({
+      title: "Launch", hook: "The lights hold him still", hookOptions: ["The lights hold him still"],
+      scenes: [
+        { narration: "The red lights hold over the grid.", visualQuery: "f1 start lights" },
+        { narration: "He launches into turn one.", visualQuery: "race car corner" },
+      ],
+    }) } }] }),
+  });
+  try {
+    const script = await generateSourcedScript({ title: "F1", customPrompt: "motivational f1 race animated", contentMode: "story" }, "vid_story_short", { model: "deepseek/deepseek-v4.1-flash" });
+    assert.ok(script.scenes.length >= 4);
+    assert.equal(script.contentMode, "story");
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
 test("RESEARCH mode failure tells the user what to do next", async () => {
   process.env.GEMINI_API_KEY = "x";
   const real = globalThis.fetch;
