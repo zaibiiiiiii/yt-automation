@@ -5,6 +5,7 @@ import { auditLog } from "./core/audit.mjs";
 import { ROOT_DIR, loadDotEnv } from "./core/env.mjs";
 import { canUploadToday, checkKillSwitch, resetGuardrails } from "./core/guardrails.mjs";
 import { getPromptTopic } from "./core/prompt.mjs";
+import { prepareTransitionSfx, prepareUnderscore } from "./modules/audio.mjs";
 import { runAnalyticsFeedback } from "./modules/analytics.mjs";
 import { moderateComments } from "./modules/moderate.mjs";
 import { runQaChecks } from "./modules/qa.mjs";
@@ -94,11 +95,16 @@ async function runProduce({ dryRun }) {
   const scriptObj = await generateSourcedScript(topic, videoId);
   const voiceResult = await generateVoice(scriptObj, { dryRun });
   const format = process.env.VIDEO_FORMAT || "9x16";
-  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes, orientation: format === "9x16" ? "portrait" : "landscape" });
+  const mood = `cinematic documentary underscore matching: ${topic.title}. ${scriptObj.scenes?.[0]?.visualQuery || ""}`.slice(0, 300);
+  const [visuals, underscore, sfx] = await Promise.all([
+    loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes, orientation: format === "9x16" ? "portrait" : "landscape", topicUrl: topic.url || "" }),
+    prepareUnderscore({ videoId, mood }),
+    prepareTransitionSfx({ videoId }),
+  ]);
   const unmatched = unmatchedVisualFailure(visuals, scriptObj.scenes);
   if (unmatched) throw new Error(`Refusing to render ${videoId}: ${unmatched}. Set PEXELS_API_KEY or use queries that match openly licensed footage. Placeholder cards are not published.`);
   const renderResult = await renderBothFormats(
-    { videoId, scriptObj, voiceResult, visuals, format },
+    { videoId, scriptObj, voiceResult, visuals, format, musicFile: underscore.musicFile, sfx },
     { dryRun }
   );
 
@@ -109,6 +115,7 @@ async function runProduce({ dryRun }) {
       voiceWav: voiceResult.masterWav,
       scriptObj,
       words: voiceResult.words,
+      voiceDegraded: Boolean(voiceResult.degraded),
     },
     { dryRun }
   );

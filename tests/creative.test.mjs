@@ -91,7 +91,7 @@ test("research mode grounds narration in Tavily search and Firecrawl page extrac
     assert.deepEqual(requests.map(({ target }) => target), [
       "https://api.firecrawl.dev/v2/scrape",
       "https://api.tavily.com/search",
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
     ]);
     assert.equal(requests[0].init.headers.Authorization, "Bearer test-firecrawl");
     assert.equal(JSON.parse(requests[0].init.body).url, "https://93.184.216.34/monarch");

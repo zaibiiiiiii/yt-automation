@@ -22,23 +22,34 @@ export function resolveProvider(env = process.env) {
 async function edge({ text, outMp3, voice }) {
   const wordsJson = `${outMp3}.words.json`;
   const py = `
-import asyncio, json, edge_tts
+import asyncio, json, sys, time, edge_tts
 TEXT = ${JSON.stringify(text)}
+VOICE = ${JSON.stringify(voice || "en-US-AndrewMultilingualNeural")}
+RAW = ${JSON.stringify(outMp3)}
+WORDS = ${JSON.stringify(wordsJson)}
 async def run():
-    c = edge_tts.Communicate(TEXT, ${JSON.stringify(voice || "en-US-AndrewMultilingualNeural")}, boundary="WordBoundary")
-    words = []
-    with open(${JSON.stringify(outMp3)}, "wb") as f:
-        async for ch in c.stream():
-            if ch["type"] == "audio":
-                f.write(ch["data"])
-            elif ch["type"] == "WordBoundary":
-                s = ch["offset"] / 10_000_000
-                d = ch["duration"] / 10_000_000
-                words.append({"word": ch["text"], "startSec": round(s, 3), "endSec": round(s + d, 3)})
-    open(${JSON.stringify(wordsJson)}, "w", encoding="utf-8").write(json.dumps(words))
-asyncio.run(run())
+    for attempt in range(3):
+        try:
+            c = edge_tts.Communicate(TEXT, VOICE, boundary="WordBoundary")
+            words = []
+            with open(RAW, "wb") as f:
+                async for ch in c.stream():
+                    if ch["type"] == "audio":
+                        f.write(ch["data"])
+                    elif ch["type"] == "WordBoundary":
+                        s = ch["offset"] / 10_000_000
+                        d = ch["duration"] / 10_000_000
+                        words.append({"word": ch["text"], "startSec": round(s, 3), "endSec": round(s + d, 3)})
+            if words:
+                open(WORDS, "w", encoding="utf-8").write(json.dumps(words))
+                return 0
+        except Exception:
+            pass
+        time.sleep(4 * (attempt + 1))
+    return 1
+sys.exit(asyncio.run(run()))
 `;
-  await execFileAsync("python", ["-c", py]);
+  await execFileAsync("python", ["-c", py], { timeout: 180_000 });
   return JSON.parse(fs.readFileSync(wordsJson, "utf8"));
 }
 

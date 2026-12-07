@@ -101,7 +101,7 @@ async function renderComposition({ projectDir, composition, outPath, propsPath, 
   fs.unlinkSync(normalizedPath);
 }
 
-export async function renderBothFormats({ videoId, scriptObj, voiceResult, visuals, format = "both" }) {
+export async function renderBothFormats({ videoId, scriptObj, voiceResult, visuals, format = "both", musicFile: preparedMusic = "", sfx = {} }) {
   const durationSec = Math.max(10, Math.ceil(voiceResult.durationSec || 30));
   const scenes = timeStoryboard(scriptObj.scenes, durationSec, { words: voiceResult.words, hook: scriptObj.hook });
   const words = voiceResult.words || [];
@@ -122,15 +122,16 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
     return { hash, out9x16: fs.existsSync(out9x16) ? out9x16 : undefined, out16x9: fs.existsSync(out16x9) ? out16x9 : undefined, cached: true, music: publicMusic, scenes };
   }
 
-  const { projectDir, scenes: copiedScenes, voiceFile, musicFile } = prepareProjectAssets(videoId, visuals, voiceResult, music);
+  const { projectDir, scenes: copiedScenes, voiceFile, musicFile: copiedMusic } = prepareProjectAssets(videoId, visuals, voiceResult, music);
   ensureSoundEffects(projectDir);
+  const musicFile = preparedMusic || process.env.MUSIC_FILE || copiedMusic || undefined;
   const propsPath = path.join(outDir, "remotion-props.json");
   const durationFrames = Math.max(300, Math.ceil(durationSec * 30));
   const scriptById = new Map((scriptObj.scenes || []).map((scene) => [scene.id, scene]));
   const narratedScenes = copiedScenes.map((scene) => ({ ...scene, narration: scriptById.get(scene.id)?.narration || scene.narration || "", diagram: scriptById.get(scene.id)?.diagram || null }));
   for (const aspect of wanted) {
     const vertical = aspect === "9x16";
-    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || getNicheProfile().brandLabel || "", musicFile: process.env.MUSIC_FILE || musicFile || undefined };
+    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || getNicheProfile().brandLabel || "", musicFile, sfxWhoosh: sfx.whoosh || "", sfxHit: sfx.hit || "" };
     fs.writeFileSync(propsPath, JSON.stringify(props));
     await renderComposition({ projectDir, composition: vertical ? "AutoVideoVertical" : "AutoVideoWide", outPath: vertical ? out9x16 : out16x9, propsPath, width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, durationFrames });
   }

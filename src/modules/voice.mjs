@@ -10,6 +10,7 @@ const execFileAsync = promisify(execFile);
 
 /**
  * Generate narration + word timestamps via the configured TTS provider (see tts/index.mjs), then master to -14 LUFS with FFmpeg.
+ * Last resort in dry-run: silent degraded track so the preview still completes.
  */
 export async function generateVoice(scriptObj, { dryRun = false } = {}) {
   const workDir = path.join(ROOT_DIR, "work", scriptObj.videoId);
@@ -45,7 +46,7 @@ export async function generateVoice(scriptObj, { dryRun = false } = {}) {
     const durationSec = Number(durOut.trim()) || 20;
     const words = JSON.parse(fs.readFileSync(wordsJson, "utf8"));
     auditLog(scriptObj.videoId, "voice", "ok", { provider: ttsProvider, durationSec, wordCount: words.length });
-    return { masterWav, wordsJson, words, durationSec, provider: ttsProvider };
+    return { masterWav, wordsJson, words, durationSec, provider: ttsProvider, degraded: false };
   } catch (err) {
     if (!dryRun) throw err;
     const configuredKey = process.env.ELEVENLABS_API_KEY || process.env.OPENAI_API_KEY || "";
@@ -58,7 +59,18 @@ export async function generateVoice(scriptObj, { dryRun = false } = {}) {
       endSec: Number(((i + 1) * 0.4).toFixed(3)),
     }));
     fs.writeFileSync(wordsJson, JSON.stringify(words, null, 2));
-    auditLog(scriptObj.videoId, "voice", "dry_run_fallback", { provider: process.env.TTS_PROVIDER || "edge", error: safeError, wordCount: words.length });
-    return { masterWav, wordsJson, words, durationSec: words.length * 0.4 };
+    // Synthesize a silent narration track so the render and QA still have a real
+    // audio file to work with and the preview completes instead of failing.
+    try {
+      await execFileAsync("ffmpeg", [
+        "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+        "-t", String(Math.max(1, Math.ceil(words.length * 0.4))),
+        "-c:a", "pcm_s16le", masterWav,
+      ]);
+    } catch {
+      // Leave missing; QA is told the voice is degraded.
+    }
+    auditLog(scriptObj.videoId, "voice", "dry_run_fallback", { provider: process.env.TTS_PROVIDER || "edge", error: safeError, wordCount: words.length, silentPreview: true });
+    return { masterWav, wordsJson, words, durationSec: words.length * 0.4, degraded: true };
   }
 }

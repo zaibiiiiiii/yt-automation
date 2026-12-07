@@ -61,6 +61,43 @@ const OPENROUTER_ALIASES = {
   "claude-sonnet-4.6": "anthropic/claude-sonnet-4.6",
 };
 
+const ACTIVE_GEMINI_MODEL = () => process.env.GEMINI_ACTIVE_MODEL || "gemini-3.5-flash-lite";
+const OPENAI_FALLBACK_MODEL = () => process.env.OPENAI_FALLBACK_MODEL || "gpt-4o-mini";
+const RETIRED_MODEL_ALIASES = new Set([
+  "gemini-1.5-flash",
+  "gemini-1.5-pro",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-pro",
+  "gemini-flash",
+]);
+
+/**
+ * Map a requested model to one the configured providers will actually accept.
+ * Retired Gemini IDs upgrade to the active model; a provider without its key
+ * falls back to the other provider.
+ */
+export function resolveLlmModel(requested, { hasGemini = Boolean(process.env.GEMINI_API_KEY), hasOpenai = Boolean(process.env.OPENAI_API_KEY) } = {}) {
+  let model = String(requested || "").trim();
+  let provider;
+  if (model.startsWith("gemini")) provider = "gemini";
+  else if (model.startsWith("gpt")) provider = "openai";
+  else provider = hasGemini ? "gemini" : "openai";
+
+  if (provider === "gemini" && RETIRED_MODEL_ALIASES.has(model)) model = ACTIVE_GEMINI_MODEL();
+  if (provider === "gemini" && !hasGemini && hasOpenai) return { model: OPENAI_FALLBACK_MODEL(), provider: "openai", substituted: true };
+  if (provider === "openai" && !hasOpenai && hasGemini) return { model: ACTIVE_GEMINI_MODEL(), provider: "gemini", substituted: true };
+  if (provider === "gemini" && !hasGemini) {
+    throw new Error(`No API key is configured for ${model}. Add GEMINI_API_KEY or OPENAI_API_KEY to generate narration.`);
+  }
+  if (provider === "openai" && !hasOpenai) {
+    throw new Error(`No API key is configured for ${model}. Add OPENAI_API_KEY or GEMINI_API_KEY to generate narration.`);
+  }
+  return { model, provider, substituted: model !== String(requested || "").trim() };
+}
+
 function openRouterId(requested) {
   const raw = String(requested || "").replace(/^openrouter\//, "").trim();
   if (!raw || raw === "deterministic-offline") return "";
@@ -122,24 +159,38 @@ async function callMultiModelJson({ model, prompt, temperature = 0.4 }) {
       if (!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY) throw error;
     }
   }
-  if (model.startsWith("gemini") && process.env.GEMINI_API_KEY) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature } }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) throw new Error(`Gemini ${model} error ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    return parseModelJson(raw);
+  const resolved = resolveLlmModel(model);
+  const active = resolved.model;
+  if (resolved.provider === "gemini" && process.env.GEMINI_API_KEY) {
+    const callGemini = async (id) => {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(id)}:generateContent`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature } }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) {
+        const body = (await res.text()).slice(0, 300);
+        const err = new Error(`Gemini ${id} error ${res.status}: ${body}`);
+        err.unavailable = res.status === 404 || res.status === 400;
+        throw err;
+      }
+      const data = await res.json();
+      return parseModelJson(data?.candidates?.[0]?.content?.parts?.[0]?.text);
+    };
+    try {
+      return await callGemini(active);
+    } catch (error) {
+      if (error?.unavailable && active !== ACTIVE_GEMINI_MODEL()) return await callGemini(ACTIVE_GEMINI_MODEL());
+      throw error;
+    }
   }
-  if (model.startsWith("gpt") && process.env.OPENAI_API_KEY) {
+  if (resolved.provider === "openai" && process.env.OPENAI_API_KEY) {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, response_format: { type: "json_object" }, temperature, messages: [{ role: "user", content: prompt }] }),
+      body: JSON.stringify({ model: active, response_format: { type: "json_object" }, temperature, messages: [{ role: "user", content: prompt }] }),
       signal: AbortSignal.timeout(60_000),
     });
-    if (!res.ok) throw new Error(`OpenAI ${model} error ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new Error(`OpenAI ${active} error ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
     const raw = data?.choices?.[0]?.message?.content;
     return parseModelJson(raw);
@@ -334,6 +385,33 @@ async function gatherExtraSources(topic, videoId) {
   return extra;
 }
 
+async function searchWikipediaSummaries(query) {
+  const found = [];
+  const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
+  searchUrl.search = new URLSearchParams({ action: "query", list: "search", srsearch: String(query || "").slice(0, 180), srlimit: "5", format: "json", origin: "*" }).toString();
+  const searchResponse = await fetch(searchUrl, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
+  if (!searchResponse.ok) return found;
+  const matches = (await searchResponse.json())?.query?.search || [];
+  for (const match of matches.slice(0, 3)) {
+    const summaryResponse = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(match.title.replace(/ /g, "_"))}`, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
+    if (!summaryResponse.ok) continue;
+    const summary = await summaryResponse.json();
+    if (summary.extract) found.push({ title: summary.title || match.title, url: summary.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(match.title.replace(/ /g, "_"))}`, source: "Wikipedia reference", evidence: summary.extract });
+  }
+  return found;
+}
+
+async function researchWikipediaWithRetry(query) {
+  const found = [];
+  for (let attempt = 0; attempt < 2 && found.length === 0; attempt++) {
+    try {
+      found.push(...(await searchWikipediaSummaries(query)));
+    } catch { /* The source gate below still refuses unsourced runs. */ }
+    if (found.length === 0 && attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  return found;
+}
+
 export async function generateSourcedScript(topic, videoId, { model = process.env.LLM_MODEL || "gemini-3.5-flash-lite" } = {}) {
   const contentMode = topic.contentMode || process.env.CONTENT_MODE || "research";
   if (contentMode === "script") return buildExactScript(topic, videoId, model);
@@ -341,21 +419,7 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
   const rawSources = (topic.sourceItems || []).filter((item) => item.url).slice(0, 5);
   rawSources.push(...await gatherExtraSources(topic, videoId));
   if (topic.customPrompt || topic.editorialBrief) {
-    try {
-      const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
-      const searchQuery = topic.researchQuery || topic.title || topic.customPrompt;
-      searchUrl.search = new URLSearchParams({ action: "query", list: "search", srsearch: searchQuery.slice(0, 180), srlimit: "5", format: "json", origin: "*" }).toString();
-      const searchResponse = await fetch(searchUrl, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
-      if (searchResponse.ok) {
-        const matches = (await searchResponse.json())?.query?.search || [];
-        for (const match of matches.slice(0, 3)) {
-          const summaryResponse = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(match.title.replace(/ /g, "_"))}`, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
-          if (!summaryResponse.ok) continue;
-          const summary = await summaryResponse.json();
-          if (summary.extract) rawSources.push({ title: summary.title || match.title, url: summary.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(match.title.replace(/ /g, "_"))}`, source: "Wikipedia reference", evidence: summary.extract });
-        }
-      }
-    } catch { /* The source gate below will stop an unresearched prompt from being fabricated. */ }
+    rawSources.push(...(await researchWikipediaWithRetry(topic.researchQuery || topic.title || topic.customPrompt)));
   }
   const uniqueSources = new Map();
   for (const source of rawSources) {
@@ -378,7 +442,15 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
     auditLog(videoId, "script", "exact_prompt_storyboard_ready", { sceneCount: scenes.length });
     return scriptObj;
   }
-  const usable = sources.filter((source) => source.evidence);
+  let usable = sources.filter((source) => source.evidence);
+  if (!usable.length) {
+    const wiki = await researchWikipediaWithRetry(topic.researchQuery || topic.title);
+    if (wiki.length) {
+      const wikiSources = wiki.map((source, i) => ({ id: `SRC-${i + 1}`, name: source.source || "Wikipedia reference", title: source.title || topic.title, url: source.url, evidence: source.evidence }));
+      sources.push(...wikiSources);
+      usable = wikiSources;
+    }
+  }
   if (!usable.length) throw new Error(`Could not find readable source material for “${topic.title}”, so no researched video was made (research mode never invents facts). Options: add links to the prompt, set TAVILY_API_KEY for ranked web search, set FIRECRAWL_API_KEY to extract provided URLs, use CONTENT_MODE=script to narrate your own exact text, or CONTENT_MODE=story for original fiction.`);
 
   const sourcePacket = usable.map((source) => `${source.id} | ${source.title} | ${source.url}\n${source.evidence}`).join("\n\n--- SOURCE ---\n\n");

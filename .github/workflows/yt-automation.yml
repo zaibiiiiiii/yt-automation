@@ -64,6 +64,7 @@ jobs:
       POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
+      ELEVENLABS_MODEL: ${{ vars.ELEVENLABS_MODEL }}
       TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
       COMMERCIAL_MODE: ${{ vars.COMMERCIAL_MODE || 'false' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
@@ -101,7 +102,18 @@ jobs:
           else
             node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
           fi
-      - name: Save Rendered Videos
+      - name: Publish Raw MP4s to Private Release for In-App Video Player
+        # Runs for dry-run (preview) runs too: the Web UI player streams MP4s from this
+        # prerelease, so skipping it for previews leaves finished videos invisible.
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          MP4S=$(find out -name "*.mp4" 2>/dev/null || true)
+          if [ -n "$MP4S" ]; then
+            gh release create "run-${{ github.run_id }}" $MP4S --prerelease --title "Run ${{ github.run_id }}" --notes "Automated render" || true
+          fi
+      - name: Save Rendered Videos & Logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
