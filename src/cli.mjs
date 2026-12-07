@@ -118,6 +118,7 @@ async function runProduce({ dryRun }) {
       voiceWav: voiceResult.masterWav,
       scriptObj,
       words: voiceResult.words,
+      voiceDegraded: Boolean(voiceResult.degraded),
     },
     { dryRun }
   );
