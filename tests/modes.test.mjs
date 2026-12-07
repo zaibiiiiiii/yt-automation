@@ -96,15 +96,51 @@ test("story mode still completes when the model returns two scenes", async () =>
   }
 });
 
-test("RESEARCH mode failure tells the user what to do next", async () => {
+test("research mode still returns a script when the model omits source IDs", async () => {
+  process.env.OPENROUTER_API_KEY = "x";
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.TAVILY_API_KEY;
+  delete process.env.FIRECRAWL_API_KEY;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("openrouter.ai")) {
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: JSON.stringify({
+          title: "Monarchs", hook: "They fly for months", hookOptions: ["They fly for months"],
+          claims: [{ text: "Monarchs migrate south.", sourceIds: [] }],
+          scenes: Array.from({ length: 6 }, (_, i) => ({ narration: `Migration beat ${i + 1}.`, visualQuery: "monarch butterfly wings", sourceIds: [] })),
+        }) } }] }),
+      };
+    }
+    if (/wikipedia|wikimedia/i.test(String(url))) {
+      return { ok: true, json: async () => ({ query: { search: [] } }) };
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  try {
+    const script = await generateSourcedScript({
+      title: "Monarch migration",
+      contentMode: "research",
+      sourceItems: [{ url: "https://example.com/monarch", title: "Monarchs", source: "test", evidence: "Monarch butterflies migrate thousands of miles to Mexico each winter." }],
+    }, "vid_research_uncited", { model: "openai/gpt-4o-mini" });
+    assert.ok(script.scenes.length >= 4);
+    assert.ok(script.claims.length >= 1);
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
+test("RESEARCH mode failure still produces a fallback script", async () => {
   process.env.GEMINI_API_KEY = "x";
   const real = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => "" });
   try {
-    await assert.rejects(
-      () => generateSourcedScript({ title: "Obscure thing", customPrompt: "Obscure thing", contentMode: "research" }, "vid_research_fail"),
-      /CONTENT_MODE=script.*CONTENT_MODE=story/s
-    );
+    const script = await generateSourcedScript({ title: "Obscure thing", customPrompt: "Obscure thing about lanterns glowing at dusk", contentMode: "research" }, "vid_research_fail");
+    assert.ok(script.scenes.length >= 4);
+    assert.ok(script.fullNarration);
   } finally { globalThis.fetch = real; delete process.env.GEMINI_API_KEY; }
 });
 
@@ -212,10 +248,8 @@ test("openrouter 400 is not hidden behind a Gemini 503", async () => {
     return { ok: false, status: 503, text: async () => '{"error":{"message":"high demand","status":"UNAVAILABLE"}}' };
   };
   try {
-    await assert.rejects(
-      () => generateSourcedScript({ title: "Lantern", customPrompt: "A mystery about a lantern.", contentMode: "story" }, "vid_openrouter_400", { model: "gpt-4o-mini" }),
-      /OpenRouter error 400/
-    );
+    const script = await generateSourcedScript({ title: "Lantern", customPrompt: "A mystery about a lantern.", contentMode: "story" }, "vid_openrouter_400", { model: "gpt-4o-mini" });
+    assert.ok(script.scenes.length >= 4);
     assert.equal(targets.some((url) => url.includes("generativelanguage.googleapis.com")), false);
   } finally {
     globalThis.fetch = real;

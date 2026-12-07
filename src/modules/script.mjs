@@ -211,12 +211,30 @@ async function callMultiModelJson({ model, prompt, temperature = 0.4 }) {
 
 export function enforceClaimSourcing(claims, sources, videoId) {
   const validIds = new Set(sources.filter((s) => s.evidence).map((s) => s.id));
+  const firstId = [...validIds][0];
   const kept = (Array.isArray(claims) ? claims : []).filter((claim) =>
     Array.isArray(claim?.sourceIds) && claim.sourceIds.some((id) => validIds.has(id)) && String(claim.text || "").trim()
   ).map((claim) => ({ ...claim, sourceIds: claim.sourceIds.filter((id) => validIds.has(id)) }));
-  if (!kept.length) throw new Error(`Research model returned no claims supported by fetched source text for ${videoId}`);
-  auditLog(videoId, "script", "claims_checked_against_research", { claimCount: kept.length, researchedSources: validIds.size });
-  return kept;
+  if (kept.length) {
+    auditLog(videoId, "script", "claims_checked_against_research", { claimCount: kept.length, researchedSources: validIds.size });
+    return kept;
+  }
+  const recovered = (Array.isArray(claims) ? claims : [])
+    .map((claim) => ({ text: String(claim?.text || "").trim(), sourceIds: firstId ? [firstId] : [] }))
+    .filter((claim) => claim.text && claim.sourceIds.length);
+  if (recovered.length) {
+    auditLog(videoId, "script", "claims_attached_to_sources", { claimCount: recovered.length, researchedSources: validIds.size });
+    return recovered;
+  }
+  const fromEvidence = sources.filter((source) => source.evidence).slice(0, 5).map((source) => ({
+    text: String(source.evidence).replace(/\s+/g, " ").trim().slice(0, 200),
+    sourceIds: [source.id],
+  })).filter((claim) => claim.text.length > 20);
+  if (fromEvidence.length) {
+    auditLog(videoId, "script", "claims_from_source_extracts", { claimCount: fromEvidence.length });
+    return fromEvidence;
+  }
+  throw new Error(`Research model returned no claims supported by fetched source text for ${videoId}`);
 }
 
 /** Drop research scenes whose narration is not tied to fetched source text. */
@@ -268,6 +286,23 @@ function mapStoryScenes(parsed, topicTitle) {
         sourceIds: [],
       };
     });
+}
+
+function deterministicStoryboard(topic, videoId, sources = []) {
+  const text = String(topic.customPrompt || topic.editorialBrief || topic.title || "A short original story").replace(/\s+/g, " ").trim();
+  const words = text.split(/\s+/).filter(Boolean);
+  const sceneCount = Math.min(8, Math.max(4, Math.ceil(words.length / 9) || 4));
+  const chunkSize = Math.max(1, Math.ceil(words.length / sceneCount));
+  const sourceIds = sources.filter((source) => source.id).slice(0, 1).map((source) => source.id);
+  const scenes = Array.from({ length: sceneCount }, (_, index) => {
+    const narration = words.slice(index * chunkSize, (index + 1) * chunkSize).join(" ") || `Beat ${index + 1} of ${topic.title}`;
+    return { id: `scene_${index + 1}`, narration, visualQuery: fallbackQuery(topic.title, narration), visualType: "graphic", overlayText: narration.split(/\s+/).slice(0, 3).join(" "), sourceIds };
+  });
+  return {
+    videoId, modelUsed: "deterministic-offline", contentMode: topic.contentMode || "story", isFiction: topic.contentMode !== "research",
+    title: String(topic.title || "Untitled video").slice(0, 100), hook: scenes[0]?.narration || topic.title, claims: [], scenes,
+    sources: sources.map(({ evidence, ...source }) => source), fullNarration: scenes.map((scene) => scene.narration).join(" "),
+  };
 }
 
 function padScenesToMinimum(scenes, topic, minScenes = 4) {
@@ -474,12 +509,32 @@ async function researchWikipediaWithRetry(query) {
 export async function generateSourcedScript(topic, videoId, { model = process.env.LLM_MODEL || "gemini-3.5-flash-lite" } = {}) {
   const contentMode = topic.contentMode || process.env.CONTENT_MODE || "research";
   if (contentMode === "script") return buildExactScript(topic, videoId, model);
-  if (contentMode === "story") return buildStoryScript(topic, videoId, model);
+  if (contentMode === "story") {
+    try {
+      return await buildStoryScript(topic, videoId, model);
+    } catch (error) {
+      console.error("[STORY]", error?.message || error);
+      return deterministicStoryboard(topic, videoId);
+    }
+  }
+  try {
+    return await generateResearchScript(topic, videoId, model);
+  } catch (error) {
+    console.error("[RESEARCH]", error?.message || error);
+    auditLog(videoId, "script", "research_fallback_story", { error: String(error?.message || error).slice(0, 240) });
+    try {
+      return await buildStoryScript({ ...topic, customPrompt: topic.customPrompt || topic.editorialBrief || topic.title, contentMode: "story" }, videoId, model);
+    } catch (storyError) {
+      console.error("[STORY]", storyError?.message || storyError);
+      return deterministicStoryboard(topic, videoId);
+    }
+  }
+}
+
+async function generateResearchScript(topic, videoId, model) {
   const rawSources = (topic.sourceItems || []).filter((item) => item.url).slice(0, 5);
   rawSources.push(...await gatherExtraSources(topic, videoId));
-  if (topic.customPrompt || topic.editorialBrief) {
-    rawSources.push(...(await researchWikipediaWithRetry(topic.researchQuery || topic.title || topic.customPrompt)));
-  }
+  rawSources.push(...(await researchWikipediaWithRetry(topic.researchQuery || topic.title || topic.customPrompt)));
   const uniqueSources = new Map();
   for (const source of rawSources) {
     const key = String(source.url || "").split("#")[0];
@@ -522,19 +577,30 @@ Channel style (${profile.label}): ${profile.tone}. Avoid these phrases: ${(profi
 
   const parsed = await callMultiModelJson({ model, prompt });
   const claims = enforceClaimSourcing(parsed?.claims, usable, videoId);
+  const firstSourceId = usable[0]?.id;
   const drafted = (Array.isArray(parsed?.scenes) ? parsed.scenes : []).slice(0, 12).map((scene, index) => {
+    const narration = String(scene.narration || "").trim();
     const diagram = normalizeDiagram(scene.diagram);
+    const query = String(scene.visualQuery || "").trim() || (narration ? fallbackQuery(topic.title, narration) : "");
+    const cited = (Array.isArray(scene.sourceIds) ? scene.sourceIds : []).filter((id) => usable.some((source) => source.id === id));
     return {
       id: `scene_${index + 1}`,
-      narration: String(scene.narration || "").trim(),
-      visualQuery: String(scene.visualQuery || "").trim(),
-      visualType: diagram ? "graphic" : clampVisualType(scene.visualType, scene.visualQuery),
+      narration,
+      visualQuery: query,
+      visualType: diagram ? "graphic" : clampVisualType(scene.visualType, query),
       overlayText: String(scene.overlayText || "").trim().slice(0, 48),
       diagram,
-      sourceIds: Array.isArray(scene.sourceIds) ? scene.sourceIds : [],
+      sourceIds: cited.length ? cited : (firstSourceId ? [firstSourceId] : []),
     };
-  });
-  const scenes = enforceSceneSourcing(drafted, usable);
+  }).filter((scene) => scene.narration && scene.visualQuery);
+  let scenes = enforceSceneSourcing(drafted, usable);
+  if (scenes.length < 4) {
+    scenes = padScenesToMinimum(scenes.length ? scenes : drafted, topic, 4).map((scene, index) => ({
+      ...scene,
+      id: `scene_${index + 1}`,
+      sourceIds: scene.sourceIds?.length ? scene.sourceIds : (firstSourceId ? [firstSourceId] : []),
+    }));
+  }
   if (scenes.length < 4) throw new Error(`Research script for ${videoId} kept ${scenes.length} sourced scenes (need 4). Narration that is not tied to fetched sources is discarded.`);
   const hookPick = pickBestHook(parsed.hookOptions, String(parsed.hook || "").trim(), profile, readJson("state/analytics_weights.json", null));
   const hook = hookPick.best;

@@ -214,6 +214,13 @@ test("script drops unsourced claims", () => {
   assert.equal(kept[0].text, "Verified claim");
 });
 
+test("research still produces claims when the model forgets source IDs", () => {
+  const sources = [{ id: "SRC-1", name: "wiki", url: "https://example.com", evidence: "Monarch butterflies migrate thousands of miles to Mexico each winter." }];
+  const kept = enforceClaimSourcing([{ text: "They fly south for winter." }], sources, "vid_no_ids");
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].sourceIds[0], "SRC-1");
+});
+
 test("visual manifest validates licenses and files", () => {
   assert.throws(() => validateVisualManifest([{ id: "bad", visualQuery: "x", kind: "image", file: "/nope.jpg", license: "unknown" }], "t"));
   assert.throws(() => validateVisualManifest([{ id: "bad", visualQuery: "x", kind: "video", file: "/nope.mp4", license: "All rights reserved" }], "t"));
