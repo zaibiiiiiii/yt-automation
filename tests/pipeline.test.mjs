@@ -19,8 +19,39 @@ import { routeForApproval } from "../src/modules/router.mjs";
 import { scoreAndSelectTopics } from "../src/modules/scorer.mjs";
 import { enforceClaimSourcing } from "../src/modules/script.mjs";
 import { loadOrCreateManifest, validateVisualManifest } from "../src/modules/visuals.mjs";
-import { runQaChecks } from "../src/modules/qa.mjs";
+import { browserPlaybackFailures, runQaChecks } from "../src/modules/qa.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
+
+test("video QA requires a browser-compatible H.264/AAC MP4", () => {
+  const compatibleMedia = {
+    format: { format_name: "mov,mp4,m4a,3gp,3g2,mj2", duration: "30" },
+    streams: [
+      { codec_type: "video", codec_name: "h264", pix_fmt: "yuv420p", width: 1080, height: 1920 },
+      { codec_type: "audio", codec_name: "aac" },
+    ],
+  };
+  assert.deepEqual(browserPlaybackFailures(compatibleMedia), []);
+  assert.deepEqual(
+    browserPlaybackFailures({
+      ...compatibleMedia,
+      streams: [
+        { ...compatibleMedia.streams[0], pix_fmt: "yuvj420p" },
+        { ...compatibleMedia.streams[1], codec_name: "mp3" },
+      ],
+    }),
+    [
+      "pixel format yuvj420p is not browser-compatible yuv420p",
+      "audio codec mp3 is not AAC",
+    ]
+  );
+  assert.deepEqual(
+    browserPlaybackFailures({
+      format: { format_name: "matroska" },
+      streams: [{ codec_type: "video", codec_name: "h264", pix_fmt: "yuv420p", width: 640, height: 480 }],
+    }),
+    ["container is not MP4", "video resolution is below 720p or unavailable", "audio stream is missing"]
+  );
+});
 
 test("QA rejects a run with no rendered video files", async () => {
   await assert.rejects(

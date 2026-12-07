@@ -17,6 +17,41 @@ async function probeDuration(file) {
   return duration;
 }
 
+async function probeVideo(file) {
+  const { stdout } = await execFileAsync("ffprobe", [
+    "-v", "error", "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,width,height,pix_fmt",
+    "-of", "json", file,
+  ]);
+  return JSON.parse(stdout);
+}
+
+export function browserPlaybackFailures(media) {
+  const failures = [];
+  const formats = String(media?.format?.format_name || "").split(",");
+  const streams = Array.isArray(media?.streams) ? media.streams : [];
+  const video = streams.find((stream) => stream.codec_type === "video");
+  const audio = streams.find((stream) => stream.codec_type === "audio");
+
+  if (!formats.includes("mp4")) failures.push("container is not MP4");
+  if (!video) {
+    failures.push("video stream is missing");
+  } else {
+    if (video.codec_name !== "h264") failures.push(`video codec ${video.codec_name || "unknown"} is not H.264`);
+    if (video.pix_fmt !== "yuv420p") failures.push(`pixel format ${video.pix_fmt || "unknown"} is not browser-compatible yuv420p`);
+    const width = Number(video.width);
+    const height = Number(video.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 720 || height < 720) {
+      failures.push("video resolution is below 720p or unavailable");
+    }
+  }
+  if (!audio) {
+    failures.push("audio stream is missing");
+  } else if (audio.codec_name !== "aac") {
+    failures.push(`audio codec ${audio.codec_name || "unknown"} is not AAC`);
+  }
+  return failures;
+}
+
 function extractNumbers(text) {
   return (String(text || "").match(/\b\d+(?:[.,]\d+)?\b/g) || []).sort();
 }
@@ -26,9 +61,8 @@ function ffmpegStderr(args) {
 }
 
 /**
- * Verify, for EVERY rendered file: loudness, black frames. Silence is measured on the
- * voice master (the final mix has a music bed that hides gaps). Captions: word timings
- * must cover the script, and script numbers must appear in the spoken/caption words.
+ * Verify each render is a browser-compatible MP4, then check loudness and black frames.
+ * Silence is measured on the voice master; caption timings must cover the script.
  */
 export async function runQaChecks({ videoId, videoPath, videoPaths, voiceWav, scriptObj, words }, { dryRun = false } = {}) {
   const settings = getSettings();
@@ -74,7 +108,22 @@ export async function runQaChecks({ videoId, videoPath, videoPaths, voiceWav, sc
       failures.push(`${label}: rendered file is missing`);
       continue;
     }
-    const duration = await probeDuration(file);
+    let media;
+    try {
+      media = await probeVideo(file);
+    } catch (error) {
+      const detail = String(error?.stderr || error?.message || error).trim().slice(0, 240);
+      failures.push(`${label}: could not inspect video for browser playback${detail ? ` (${detail})` : ""}`);
+      continue;
+    }
+    const playbackFailures = browserPlaybackFailures(media);
+    for (const reason of playbackFailures) failures.push(`${label}: ${reason}`);
+    const duration = Number(media?.format?.duration);
+    if (!Number.isFinite(duration) || duration <= 0) {
+      failures.push(`${label}: invalid video duration`);
+      continue;
+    }
+    if (playbackFailures.length) continue;
     if (expectedDuration !== null && Math.abs(duration - expectedDuration) > 1.5) {
       failures.push(`${label}: duration ${duration.toFixed(2)}s does not match expected ${expectedDuration}s`);
     }

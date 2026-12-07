@@ -34,6 +34,8 @@ When deploying the dashboard on Vercel, set the project root to `studio`. Its Gi
 
 For research prompts, long natural-language briefs can start with a visual direction; the pipeline extracts a short subject instead of requiring a `Topic:` heading. Visual sourcing tries configured Pexels footage, openly licensed Wikimedia Commons video and images, then Openverse. Assets are credited in the description; if no suitable asset is found, the renderer uses original motion graphics.
 
+Studio prompts are limited to 50,000 characters. Successful renders are normalized to browser-compatible H.264/yuv420p video with AAC audio in an MP4 container; QA blocks outputs that do not meet that playback profile.
+
 ## Niche profiles
 `NICHE=<id>` selects `config/niches/<id>.json` (tone, pacing, hook styles, phrases to avoid, music mood). Add a niche by adding a JSON file.
 

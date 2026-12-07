@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 interface StatusData {
   mode: string;
@@ -120,6 +120,8 @@ export default function StudioPage() {
   const [channelVideos, setChannelVideos] = useState<ChannelVideo[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [awaitingWorkflowRun, setAwaitingWorkflowRun] = useState(false);
+  const pendingWorkflowRef = useRef<{ startedAt: number; previousRunId: number } | null>(null);
 
   // Create tab
   const [prompt, setPrompt] = useState("");
@@ -136,6 +138,7 @@ export default function StudioPage() {
   // Review tab
   const [activeRunId, setActiveRunId] = useState<number | null>(null);
   const [playerFormat, setPlayerFormat] = useState<"9x16" | "16x9">("9x16");
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
   const [publishTags, setPublishTags] = useState("");
@@ -212,53 +215,59 @@ export default function StudioPage() {
         router.push("/login");
         return;
       }
+      if (!res.ok) {
+        const problem = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(problem?.error || `Could not refresh studio status (${res.status})`);
+      }
       const json = (await res.json()) as StatusData;
+      if (!Array.isArray(json.ghRuns)) throw new Error("Studio status did not include a valid workflow run list");
       setData(json);
+      const pendingWorkflow = pendingWorkflowRef.current;
+      const startedRun = pendingWorkflow && json.ghRuns.find((run) =>
+        run.id > pendingWorkflow.previousRunId && Date.parse(run.created_at) >= pendingWorkflow.startedAt - 10_000
+      );
+      if (startedRun) {
+        pendingWorkflowRef.current = null;
+        setAwaitingWorkflowRun(false);
+        setMsg(`Run #${startedRun.id} started. Its status will update here automatically.`);
+      }
       if (vidRes.ok) {
         const vjson = (await vidRes.json()) as { videos?: ChannelVideo[] };
         setChannelVideos(vjson.videos || []);
       }
-    } catch {
-      setErr("Could not refresh studio status");
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Could not refresh studio status");
     }
   }, [router]);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      fetch("/api/status", { cache: "no-store" }),
-      fetch("/api/youtube/videos", { cache: "no-store" }),
-    ])
-      .then(async ([res, vidRes]) => {
-        if (res.status === 401) {
-          router.push("/login");
-          return;
-        }
-        const json = (await res.json()) as StatusData;
-        if (active) setData(json);
-        if (vidRes.ok) {
-          const vjson = (await vidRes.json()) as { videos?: ChannelVideo[] };
-          if (active) setChannelVideos(vjson.videos || []);
-        }
-      })
-      .catch(() => {
-        if (active) setErr("Could not load studio status");
-      });
-    return () => {
-      active = false;
-    };
-  }, [router]);
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const hasInProgressRuns = Boolean(data?.ghRuns?.some((run) => run.status !== "completed"));
 
   useEffect(() => {
-    const hasInProgress = data?.ghRuns?.some((r) => r.status !== "completed");
-    if (!hasInProgress) return;
+    if (!hasInProgressRuns && !awaitingWorkflowRun) return;
     const timer = setInterval(() => {
       void load();
-    }, 5000);
+    }, awaitingWorkflowRun ? 3000 : 5000);
     return () => clearInterval(timer);
-  }, [data?.ghRuns, load]);
+  }, [hasInProgressRuns, awaitingWorkflowRun, load]);
+
+  useEffect(() => {
+    if (!awaitingWorkflowRun) return;
+    const timer = setTimeout(() => {
+      pendingWorkflowRef.current = null;
+      setAwaitingWorkflowRun(false);
+      setErr("GitHub accepted the request, but its run is not visible yet. Refresh the list or check GitHub Actions for dispatch or permission issues.");
+    }, 90_000);
+    return () => clearTimeout(timer);
+  }, [awaitingWorkflowRun]);
 
   async function runAction(payload: Record<string, unknown>, successText: string): Promise<boolean> {
+    const isWorkflowDispatch = payload.action === "trigger_workflow";
+    const dispatchStartedAt = Date.now();
     setBusy(true);
     setMsg(null);
     setErr(null);
@@ -268,17 +277,26 @@ export default function StudioPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
       if (!res.ok) {
-        setErr(json.error || "Something went wrong");
+        setErr(json?.error || `The request failed (${res.status}). Please retry or inspect GitHub Actions.`);
         return false;
+      } else if (!json) {
+        throw new Error("The studio returned an unreadable response. Please retry or inspect GitHub Actions.");
       } else {
         setMsg(successText);
+        if (isWorkflowDispatch) {
+          pendingWorkflowRef.current = {
+            startedAt: dispatchStartedAt,
+            previousRunId: data?.ghRuns[0]?.id || 0,
+          };
+          setAwaitingWorkflowRun(true);
+        }
         await load();
         return true;
       }
-    } catch {
-      setErr("Network error — please try again");
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Network error — please try again");
       return false;
     } finally {
       setBusy(false);
@@ -411,6 +429,9 @@ export default function StudioPage() {
     if (hasVideo) return { label: "Video ready · Run failed", color: "text-amber-200 bg-amber-400/15" };
     return { label: "Failed · No video", color: "text-rose-300 bg-rose-400/15" };
   };
+  const activeRunCanPublish = data?.ghRuns.some(
+    (run) => run.id === activeRunId && run.status === "completed" && run.conclusion === "success" && run.hasVideo
+  ) || false;
 
   return (
     <main className="min-h-screen bg-[#07090D] text-slate-100 p-5 md:p-10">
@@ -534,12 +555,13 @@ export default function StudioPage() {
             <textarea
               id="video-prompt"
               rows={4}
+              maxLength={50000}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="Example: Make a 30-second suspense video on how one line of code crashed Wall Street..."
               className="w-full rounded-xl border border-white/10 bg-[#07090D] p-4 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
-            <p className="-mt-2 text-xs leading-relaxed text-slate-500">Each run researches live sources, writes a scene-by-scene script, and renders timed captions, motion graphics, and sourced visuals. It looks for licensed video clips on Wikimedia Commons and uses web images or original graphics when no suitable clip is available.</p>
+            <p className="-mt-2 text-xs leading-relaxed text-slate-500">Each run researches live sources, writes a scene-by-scene script, and renders timed captions, motion graphics, and sourced visuals. It looks for licensed video clips on Wikimedia Commons and uses web images or original graphics when no suitable clip is available. Prompts can be up to 50,000 characters.</p>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -724,6 +746,8 @@ export default function StudioPage() {
                             <button
                               onClick={() => {
                                 setActiveRunId(r.id);
+                                setPlaybackError(null);
+                                setPlayerFormat("9x16");
                                 setPublishTitle("");
                                 setPublishDescription("");
                                 setPublishTags("");
@@ -762,7 +786,10 @@ export default function StudioPage() {
                   <h3 className="text-base font-bold text-white">Video Preview — Batch #{activeRunId}</h3>
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => setPlayerFormat("9x16")}
+                      onClick={() => {
+                        setPlaybackError(null);
+                        setPlayerFormat("9x16");
+                      }}
                       className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
                         playerFormat === "9x16" ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-300"
                       }`}
@@ -770,7 +797,10 @@ export default function StudioPage() {
                       9:16 Short
                     </button>
                     <button
-                      onClick={() => setPlayerFormat("16x9")}
+                      onClick={() => {
+                        setPlaybackError(null);
+                        setPlayerFormat("16x9");
+                      }}
                       className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
                         playerFormat === "16x9" ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-300"
                       }`}
@@ -778,7 +808,10 @@ export default function StudioPage() {
                       16:9 Wide
                     </button>
                     <button
-                      onClick={() => setActiveRunId(null)}
+                      onClick={() => {
+                        setPlaybackError(null);
+                        setActiveRunId(null);
+                      }}
                       className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300"
                     >
                       Close
@@ -791,11 +824,17 @@ export default function StudioPage() {
                     key={`${activeRunId}-${playerFormat}`}
                     controls
                     playsInline
+                    aria-label={`Generated ${playerFormat === "9x16" ? "vertical" : "wide"} video preview`}
+                    onError={() => setPlaybackError("This video could not be played. Try downloading the MP4; if it also fails, open Run details to inspect the render or artifact error.")}
                     className={playerFormat === "9x16" ? "max-h-[520px] rounded-lg" : "w-full max-h-[520px] rounded-lg"}
                     src={`/api/video?runId=${activeRunId}&format=${playerFormat}`}
                   />
                 </div>
+                {playbackError && (
+                  <p role="alert" className="text-sm text-rose-300">{playbackError}</p>
+                )}
 
+                {activeRunCanPublish ? (
                 <div className="rounded-xl border border-white/10 bg-[#07090D] p-4 space-y-3">
                   <div className="text-sm font-bold text-white">
                     Publish Directly to YouTube{" "}
@@ -885,6 +924,11 @@ export default function StudioPage() {
                   </button>
                   {busy && <progress aria-label="YouTube upload progress" max={100} value={uploadProgress} className="h-2 w-full accent-emerald-400" />}
                 </div>
+                ) : (
+                  <p role="status" className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-4 text-sm text-amber-200">
+                    This render did not complete successfully, so publishing is disabled. You can still preview or download it for troubleshooting.
+                  </p>
+                )}
               </div>
             )}
 

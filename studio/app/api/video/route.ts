@@ -46,8 +46,14 @@ export async function GET(req: NextRequest) {
   const ghToken = process.env.GITHUB_TOKEN;
   const ghRepo = process.env.GITHUB_REPO;
 
-  if (!runId || !/^\d+$/.test(runId) || !["9x16", "16x9"].includes(format) || !ghToken || !ghRepo) {
-    return NextResponse.json({ error: "Missing runId or GitHub config" }, { status: 400 });
+  if (!runId || !/^\d+$/.test(runId) || !["9x16", "16x9"].includes(format)) {
+    return NextResponse.json({ error: "Invalid runId or video format" }, { status: 400 });
+  }
+  if (!ghToken || !ghRepo) {
+    return NextResponse.json(
+      { error: "Video playback is unavailable because server-side GitHub access is not configured." },
+      { status: 503 }
+    );
   }
 
   try {
