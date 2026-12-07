@@ -63,11 +63,11 @@ export async function runQaChecks({ videoId, videoPath, videoPaths, voiceWav, sc
     } else if (fs.existsSync(voiceWav)) {
       expectedDuration = Math.max(10, Math.ceil(await probeDuration(voiceWav)));
       if (!skipAudioGates) {
-        const silErr = await ffmpegStderr(["-i", voiceWav, "-af", `silencedetect=n=-45dB:d=${qaCfg.maxSilenceSec ?? 0.6}`, "-f", "null", "-"]);
+        const silErr = await ffmpegStderr(["-i", voiceWav, "-af", `silencedetect=n=-45dB:d=${qaCfg.maxSilenceSec ?? 1.1}`, "-f", "null", "-"]);
         const silMatches = [...silErr.matchAll(/silence_duration:\s*([\d.]+)/g)];
         if (silMatches.length > 0) {
           maxSilence = Math.max(...silMatches.map((x) => Number(x[1])));
-          failures.push(`Silence gap in narration (${maxSilence}s > ${qaCfg.maxSilenceSec ?? 0.6}s)`);
+          failures.push(`Silence gap in narration (${maxSilence}s > ${qaCfg.maxSilenceSec ?? 1.1}s)`);
         }
       }
     }

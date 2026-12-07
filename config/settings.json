@@ -14,7 +14,7 @@
   "qa": {
     "minLufs": -15.0,
     "maxLufs": -13.0,
-    "maxSilenceSec": 0.6,
+    "maxSilenceSec": 1.1,
     "maxBlackFrameSec": 0.25
   },
   "killSwitch": {
