@@ -50,10 +50,32 @@ async function researchArticle(source) {
 
 const DEFAULT_OPENROUTER_MODELS = "google/gemini-3.5-flash,openai/gpt-4o-mini,anthropic/claude-sonnet-4.6,google/gemini-3.8-flash";
 
+const OPENROUTER_ALIASES = {
+  "gemini-3.5-flash-lite": "google/gemini-3.5-flash-lite",
+  "gemini-3.5-flash": "google/gemini-3.5-flash",
+  "gemini-3.8-flash": "google/gemini-3.8-flash",
+  "gemini-2.5-pro": "google/gemini-2.5-pro",
+  "gemini-2.5-flash": "google/gemini-2.5-flash",
+  "gpt-4o-mini": "openai/gpt-4o-mini",
+  "gpt-4o": "openai/gpt-4o",
+  "claude-sonnet-4.6": "anthropic/claude-sonnet-4.6",
+};
+
+function openRouterId(requested) {
+  const raw = String(requested || "").replace(/^openrouter\//, "").trim();
+  if (!raw || raw === "deterministic-offline") return "";
+  if (OPENROUTER_ALIASES[raw]) return OPENROUTER_ALIASES[raw];
+  if (raw.includes("/")) return raw;
+  if (raw.startsWith("gemini") || raw.startsWith("gemma")) return `google/${raw}`;
+  if (raw.startsWith("gpt") || raw.startsWith("o3") || raw.startsWith("o4")) return `openai/${raw}`;
+  if (raw.startsWith("claude")) return `anthropic/${raw}`;
+  return raw;
+}
+
 function openRouterModels(requested) {
   const configured = String(process.env.OPENROUTER_MODELS || DEFAULT_OPENROUTER_MODELS).split(",").map((item) => item.trim()).filter(Boolean);
-  const preferred = String(requested || "").includes("/") ? [String(requested).replace(/^openrouter\//, "")] : [];
-  return [...new Set([...preferred, ...configured])].slice(0, 4);
+  const preferred = openRouterId(requested);
+  return [...new Set([preferred, ...configured].filter(Boolean))].slice(0, 4);
 }
 
 function parseModelJson(raw) {

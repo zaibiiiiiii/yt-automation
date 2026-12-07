@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { fallbackWriterGroups, type WriterGroup } from "@/lib/writerModels";
 
 interface StatusData {
   mode: string;
@@ -128,7 +129,8 @@ export default function StudioPage() {
   const [feedback, setFeedback] = useState("");
   const [contentMode, setContentMode] = useState("research");
   const [niche, setNiche] = useState("general");
-  const [model, setModel] = useState("gemini-3.5-flash-lite");
+  const [model, setModel] = useState("google/gemini-3.5-flash");
+  const [writerGroups, setWriterGroups] = useState<WriterGroup[]>(fallbackWriterGroups());
   const [format, setFormat] = useState("both");
   const [voice, setVoice] = useState("en-US-AndrewMultilingualNeural");
   const [voicePreviewPlaying, setVoicePreviewPlaying] = useState(false);
@@ -244,6 +246,15 @@ export default function StudioPage() {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  useEffect(() => {
+    void fetch("/api/models", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { groups?: WriterGroup[] } | null) => {
+        if (Array.isArray(json?.groups) && json.groups.length) setWriterGroups(json.groups);
+      })
+      .catch(() => {});
+  }, []);
 
   const hasInProgressRuns = Boolean(data?.ghRuns?.some((run) => run.status !== "completed"));
 
@@ -563,6 +574,29 @@ export default function StudioPage() {
             />
             <p className="-mt-2 text-xs leading-relaxed text-slate-500">Each run researches live sources, writes a scene-by-scene script, and renders timed captions, motion graphics, and sourced visuals. It looks for licensed video clips on Wikimedia Commons and uses web images or original graphics when no suitable clip is available. Prompts can be up to 50,000 characters.</p>
 
+            <div>
+              <label htmlFor="ai-writer" className="block text-xs font-medium text-slate-300 mb-1.5">AI writer</label>
+              <select
+                id="ai-writer"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                style={{ colorScheme: "dark" }}
+                className="w-full rounded-lg border border-white/10 bg-[#07090D] px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+              >
+                {writerGroups.flatMap((group) => group.models).some((item) => item.id === model) ? null : <option value={model}>{model}</option>}
+                {writerGroups.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.models.map((item) => (
+                      <option key={`${group.label}-${item.id}`} value={item.id} className="bg-white text-slate-900">
+                        {item.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] leading-4 text-slate-500">OpenRouter tries the model you pick, then falls back if that one is busy. Exact prompt skips the rewrite.</p>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="content-mode" className="block text-xs font-medium text-slate-300 mb-1.5">Content type</label>
@@ -570,6 +604,7 @@ export default function StudioPage() {
                   id="content-mode"
                   value={contentMode}
                   onChange={(e) => setContentMode(e.target.value)}
+                  style={{ colorScheme: "dark" }}
                   className="w-full rounded-lg border border-white/10 bg-[#07090D] px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
                 >
                   <option value="research">Factual video with cited research</option>
@@ -584,6 +619,7 @@ export default function StudioPage() {
                   id="channel-niche"
                   value={niche}
                   onChange={(e) => setNiche(e.target.value)}
+                  style={{ colorScheme: "dark" }}
                   className="w-full rounded-lg border border-white/10 bg-[#07090D] px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
                 >
                   <option value="general">General</option>
@@ -596,26 +632,13 @@ export default function StudioPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">AI Writer</label>
-                <select
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="w-full rounded-lg border border-white/10 bg-[#07090D] px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
-                >
-                  <option value="gemini-3.5-flash-lite">Gemini Flash-Lite (Recommended)</option>
-                  <option value="gemini-2.5-pro">Gemini Pro (Deep Script)</option>
-                  <option value="gpt-4o-mini">GPT-4o Mini</option>
-                  <option value="gpt-4o">GPT-4o</option>
-                  <option value="deterministic-offline">Exact Prompt (No Rewrite)</option>
-                </select>
-              </div>
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">Video Size</label>
                 <select
                   value={format}
                   onChange={(e) => setFormat(e.target.value)}
+                  style={{ colorScheme: "dark" }}
                   className="w-full rounded-lg border border-white/10 bg-[#07090D] px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
                 >
                   <option value="both">Shorts + YouTube (Both)</option>
@@ -635,6 +658,7 @@ export default function StudioPage() {
                       setVoicePreviewStatus("");
                       setVoice(e.target.value);
                     }}
+                    style={{ colorScheme: "dark" }}
                     className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#07090D] px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
                   >
                     <option value="en-US-AndrewMultilingualNeural">Deep Narrator (Andrew)</option>
@@ -689,7 +713,7 @@ export default function StudioPage() {
                   );
                   if (started) setTab("review");
                 }}
-                className="rounded-xl bg-amber-400 px-7 py-3 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                className={`glare-btn rounded-xl bg-amber-400 px-7 py-3 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50 ${busy ? "orbit-busy" : ""}`}
               >
                   {busy ? "Starting..." : previewOnly ? "Create Preview" : "Create & Schedule"}
               </button>
@@ -718,7 +742,7 @@ export default function StudioPage() {
                   return (
                     <div
                       key={r.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#07090D] p-4"
+                      className="tilt-card flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#07090D] p-4"
                     >
                       <div>
                         <div className="text-sm font-semibold text-white">Video Batch #{r.id}</div>

@@ -47,6 +47,9 @@ export async function POST(req: NextRequest) {
       if (typeof mode === "string" && !["produce", "moderate", "analytics", "full"].includes(mode)) {
         return NextResponse.json({ error: "Workflow mode is not supported" }, { status: 400 });
       }
+      if (typeof body.model === "string" && (body.model.length > 128 || /[^\w./:+-]/.test(body.model))) {
+        return NextResponse.json({ error: "Model id is not valid" }, { status: 400 });
+      }
       const result = await triggerGitHubWorkflow({
         mode: typeof body.mode === "string" ? body.mode : "full",
         dryRun: body.dryRun !== false,

@@ -274,7 +274,7 @@ export async function triggerGitHubWorkflow(opts: {
           dry_run: String(opts.dryRun),
           prompt: opts.prompt || "",
           feedback: opts.feedback || "",
-          model: opts.model || "gemini-3.5-flash-lite",
+          model: opts.model || "google/gemini-3.5-flash",
           format: opts.format || "both",
           voice: opts.voice || "en-US-AndrewMultilingualNeural",
           content_mode: opts.contentMode || "research",

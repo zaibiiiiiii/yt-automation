@@ -112,11 +112,12 @@ test("openrouter sends a fallback list before a single provider", async () => {
     return { ok: true, json: async () => ({ choices: [{ message: { content: "{\"scenes\":[]}" } }] }) };
   };
   try {
-    await generateSourcedScript({ title: "Fox", customPrompt: TEXT, contentMode: "script" }, "vid_openrouter");
+    await generateSourcedScript({ title: "Fox", customPrompt: TEXT, contentMode: "script" }, "vid_openrouter", { model: "gpt-4o-mini" });
     assert.equal(target, "https://openrouter.ai/api/v1/chat/completions");
     assert.equal(body.route, "fallback");
     assert.ok(body.models.length >= 2);
-    assert.equal(body.models[0], "google/gemini-3.5-flash");
+    assert.equal(body.models[0], "openai/gpt-4o-mini");
+    assert.equal(body.model, "openai/gpt-4o-mini");
   } finally {
     globalThis.fetch = real;
     delete process.env.OPENROUTER_API_KEY;

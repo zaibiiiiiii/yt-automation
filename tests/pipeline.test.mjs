@@ -21,6 +21,7 @@ import { enforceClaimSourcing, enforceSceneSourcing } from "../src/modules/scrip
 import { loadOrCreateManifest, unmatchedVisualFailure, validateVisualManifest } from "../src/modules/visuals.mjs";
 import { browserPlaybackFailures, darkOpeningFailure, runQaChecks } from "../src/modules/qa.mjs";
 import { phraseCaptions } from "../video-project/src/captions.mjs";
+import { cueHits } from "../video-project/src/cues.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
 
 test("video QA requires a browser-compatible H.264/AAC MP4", () => {
@@ -71,6 +72,23 @@ test("captions break on punctuation, gaps, and a four-word cap", () => {
     ["now"],
     ["later"],
   ]);
+});
+
+test("sfx cues land on the open, spoken keywords, and number overlays", () => {
+  const hits = cueHits({
+    durationSec: 20,
+    words: [
+      { word: "but", startSec: 3.2, endSec: 3.4 },
+      { word: "12", startSec: 8, endSec: 8.2 },
+    ],
+    scenes: [{ startSec: 1, overlayText: "44 million", diagram: { steps: ["A", "B"] } }],
+  });
+  const files = hits.map((hit) => hit.file);
+  assert.ok(files.includes("audio/hit.wav"));
+  assert.ok(files.includes("audio/riser.wav"));
+  assert.ok(files.includes("audio/whoosh.wav"));
+  assert.ok(files.includes("audio/pop.wav"));
+  assert.equal(cueHits({ durationSec: 8 }).some((hit) => hit.file.includes("riser")), false);
 });
 
 test("research scenes without a fetched source are dropped", () => {
