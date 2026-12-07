@@ -59,7 +59,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENROUTER_MODELS: ${{ vars.OPENROUTER_MODELS || 'google/gemini-3.5-flash,openai/gpt-4o-mini,anthropic/claude-sonnet-4.6,google/gemini-3.8-flash' }}
+      OPENROUTER_MODELS: ${{ vars.OPENROUTER_MODELS || 'google/gemini-3.5-flash,openai/gpt-4o-mini,anthropic/claude-sonnet-4.6' }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}

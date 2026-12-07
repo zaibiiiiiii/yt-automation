@@ -48,7 +48,7 @@ async function researchArticle(source) {
   }
 }
 
-const DEFAULT_OPENROUTER_MODELS = "google/gemini-3.5-flash,openai/gpt-4o-mini,anthropic/claude-sonnet-4.6,google/gemini-3.8-flash";
+const DEFAULT_OPENROUTER_MODELS = "google/gemini-3.5-flash,openai/gpt-4o-mini,anthropic/claude-sonnet-4.6";
 
 const OPENROUTER_ALIASES = {
   "gemini-3.5-flash-lite": "google/gemini-3.5-flash-lite",
@@ -112,7 +112,7 @@ function openRouterId(requested) {
 function openRouterModels(requested) {
   const configured = String(process.env.OPENROUTER_MODELS || DEFAULT_OPENROUTER_MODELS).split(",").map((item) => item.trim()).filter(Boolean);
   const preferred = openRouterId(requested);
-  return [...new Set([preferred, ...configured].filter(Boolean))].slice(0, 4);
+  return [...new Set([preferred, ...configured].filter(Boolean))].slice(0, 3);
 }
 
 function parseModelJson(raw) {
@@ -164,6 +164,9 @@ async function callMultiModelJson({ model, prompt, temperature = 0.4 }) {
       return await callOpenRouterJson({ model, prompt, temperature });
     } catch (error) {
       console.error("[OPENROUTER]", error?.message || error);
+      const status = Number(String(error?.message || "").match(/OpenRouter error (\d+)/)?.[1]);
+      // 400/401/403 are request bugs, not "model busy" — do not hide them behind Gemini 503.
+      if (status && status < 500 && status !== 402 && status !== 429) throw error;
       if (!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY) throw error;
     }
   }

@@ -118,6 +118,7 @@ test("openrouter sends a fallback list before a single provider", async () => {
     assert.equal(target, "https://openrouter.ai/api/v1/chat/completions");
     assert.equal(body.route, "fallback");
     assert.ok(body.models.length >= 2);
+    assert.ok(body.models.length <= 3);
     assert.equal(body.models[0], "openai/gpt-4o-mini");
     assert.equal(body.model, "openai/gpt-4o-mini");
     assert.equal(body.max_tokens, 2000);
@@ -125,6 +126,54 @@ test("openrouter sends a fallback list before a single provider", async () => {
   } finally {
     globalThis.fetch = real;
     delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
+test("openrouter fallback list stays at 3 models even when more are configured", async () => {
+  process.env.OPENROUTER_API_KEY = "test-openrouter";
+  process.env.OPENROUTER_MODELS = "google/gemini-3.5-flash,openai/gpt-4o-mini,anthropic/claude-sonnet-4.6,google/gemini-3.8-flash";
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const real = globalThis.fetch;
+  let body = {};
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).includes("openrouter.ai")) body = JSON.parse(init.body);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: "{\"scenes\":[]}" } }] }) };
+  };
+  try {
+    await generateSourcedScript({ title: "Fox", customPrompt: TEXT, contentMode: "script" }, "vid_openrouter_cap", { model: "gpt-4o" });
+    assert.ok(body.models.length <= 3);
+    assert.equal(body.models[0], "openai/gpt-4o");
+    assert.equal(new Set(body.models).size, body.models.length);
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.OPENROUTER_API_KEY;
+    delete process.env.OPENROUTER_MODELS;
+  }
+});
+
+test("openrouter 400 is not hidden behind a Gemini 503", async () => {
+  process.env.OPENROUTER_API_KEY = "test-openrouter";
+  process.env.GEMINI_API_KEY = "test-gemini";
+  const real = globalThis.fetch;
+  const targets = [];
+  globalThis.fetch = async (url) => {
+    targets.push(String(url));
+    if (String(url).includes("openrouter.ai")) {
+      return { ok: false, status: 400, text: async () => '{"error":{"message":"\'models\' array must have 3 items or fewer.","code":400}}' };
+    }
+    return { ok: false, status: 503, text: async () => '{"error":{"message":"high demand","status":"UNAVAILABLE"}}' };
+  };
+  try {
+    await assert.rejects(
+      () => generateSourcedScript({ title: "Lantern", customPrompt: "A mystery about a lantern.", contentMode: "story" }, "vid_openrouter_400", { model: "gpt-4o-mini" }),
+      /OpenRouter error 400/
+    );
+    assert.equal(targets.some((url) => url.includes("generativelanguage.googleapis.com")), false);
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.OPENROUTER_API_KEY;
+    delete process.env.GEMINI_API_KEY;
   }
 });
 
