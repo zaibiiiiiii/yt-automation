@@ -188,6 +188,9 @@ test("visual manifest validates licenses and files", () => {
   fs.writeFileSync(imageFile, "x");
   assert.equal(validateVisualManifest([{ id: "image", visualQuery: "x", kind: "image", file: imageFile, license: "CC BY 4.0" }], "t").length, 1);
   assert.equal(validateVisualManifest([{ id: "g", visualQuery: "x", kind: "graphic", file: "", license: "Original motion graphics" }], "t").length, 1);
+  const generated = path.join(dir, "gen.jpg");
+  fs.writeFileSync(generated, "x");
+  assert.equal(validateVisualManifest([{ id: "gen", visualQuery: "x", kind: "image", file: generated, license: "Generated still" }], "t").length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

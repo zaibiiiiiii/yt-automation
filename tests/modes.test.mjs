@@ -6,7 +6,8 @@ import test from "node:test";
 import { ROOT_DIR } from "../src/core/env.mjs";
 import { computeWeights } from "../src/modules/analytics.mjs";
 import { learnedBonus, pickBestTitle } from "../src/modules/hooks.mjs";
-import { pickMusic } from "../src/modules/music.mjs";
+import { imageSeed, overlayLines, pollinationsGenerateUrl, pollinationsImageUrl, thumbnailTitle } from "../src/modules/freeMedia.mjs";
+import { fallbackBed, pickMusic } from "../src/modules/music.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
 import { generateSourcedScript, normalizeDiagram, splitIntoScenes } from "../src/modules/script.mjs";
 import { chapterLines, computeNextPublishAt } from "../src/modules/upload.mjs";
@@ -130,6 +131,31 @@ test("chapters start at 0:00 and keep marks at least 10 seconds apart", () => {
     { startSec: 24, narration: "The result lands here today" },
   ]), ["0:00 The hook", "0:12 The cause", "0:24 The result lands here today"]);
   assert.deepEqual(chapterLines([{ startSec: 0, overlayText: "Only" }, { startSec: 12, overlayText: "Two" }]), []);
+});
+
+test("free stills, titles, and generated beds stay usable without a stock library", () => {
+  const previous = process.env.POLLINATIONS_API_KEY;
+  delete process.env.POLLINATIONS_API_KEY;
+  const url = pollinationsImageUrl("Ice sheet, Greenland, drone still", imageSeed("ice"));
+  assert.match(url, /^https:\/\/image\.pollinations\.ai\/prompt\//);
+  assert.match(url, /safe=true/);
+  assert.match(pollinationsGenerateUrl("a cat", { seed: 1 }), /image\.pollinations\.ai/);
+  process.env.POLLINATIONS_API_KEY = "sk_test_not_a_real_key";
+  const keyed = pollinationsGenerateUrl("a cat", { seed: 1, width: 768, height: 1280 });
+  assert.match(keyed, /^https:\/\/gen\.pollinations\.ai\/image\//);
+  assert.doesNotMatch(keyed, /sk_/);
+  assert.match(keyed, /flux\.1-schnell/);
+  if (previous) process.env.POLLINATIONS_API_KEY = previous;
+  else delete process.env.POLLINATIONS_API_KEY;
+  assert.deepEqual(overlayLines("Middle East"), { title: "MIDDLE EAST", punch: "", stat: false });
+  assert.deepEqual(overlayLines("44 million km"), { title: "44 million km", punch: "", stat: true });
+  assert.deepEqual(overlayLines("Asia is this big"), { title: "ASIA IS", punch: "this big", stat: false });
+  assert.deepEqual(thumbnailTitle("Why 3 Ice Sheets Are Collapsing Fast"), ["Why 3 Ice", "Sheets Are Collapsing"]);
+  assert.deepEqual(thumbnailTitle(""), ["Watch this"]);
+  const dest = path.join(ROOT_DIR, "work", "bed-test.wav");
+  const bed = fallbackBed({ mood: "dark-cinematic", seed: "s", dest });
+  assert.equal(fs.existsSync(bed.absolutePath), true);
+  assert.match(bed.license, /Original/);
 });
 
 test("music picker only uses licensed, existing tracks and matches mood", () => {

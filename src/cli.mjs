@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { auditLog } from "./core/audit.mjs";
-import { loadDotEnv } from "./core/env.mjs";
+import { ROOT_DIR, loadDotEnv } from "./core/env.mjs";
 import { canUploadToday, checkKillSwitch, resetGuardrails } from "./core/guardrails.mjs";
 import { getPromptTopic } from "./core/prompt.mjs";
 import { runAnalyticsFeedback } from "./modules/analytics.mjs";
@@ -11,7 +13,7 @@ import { routeForApproval } from "./modules/router.mjs";
 import { recordTopicAttempt, scoreAndSelectTopics } from "./modules/scorer.mjs";
 import { scoutTopics } from "./modules/scout.mjs";
 import { generateSourcedScript } from "./modules/script.mjs";
-import { chapterLines, uploadVideo } from "./modules/upload.mjs";
+import { chapterLines, composeThumbnail, uploadVideo } from "./modules/upload.mjs";
 import { loadOrCreateManifest, unmatchedVisualFailure } from "./modules/visuals.mjs";
 import { generateVoice } from "./modules/voice.mjs";
 
@@ -117,15 +119,21 @@ async function runProduce({ dryRun }) {
     return;
   }
 
+  const videoPath = renderResult.out16x9 || renderResult.out9x16;
+  const thumbPath = path.join(ROOT_DIR, "out", videoId, `${videoId}-thumb.jpg`);
+  if (videoPath && fs.existsSync(videoPath)) {
+    try { await composeThumbnail({ videoPath, visuals, title: scriptObj.title, dest: thumbPath }); } catch { /* Upload still uses a frame if the type overlay fails. */ }
+  }
   const uploadRes = await uploadVideo(
     {
       videoId,
       topic,
       scriptObj,
       visuals,
-      videoPath: renderResult.out9x16 || renderResult.out16x9,
+      videoPath,
       music: renderResult.music,
       chapters: chapterLines(renderResult.scenes),
+      thumbPath: fs.existsSync(thumbPath) ? thumbPath : undefined,
     },
     { dryRun }
   );

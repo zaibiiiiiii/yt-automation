@@ -6,11 +6,11 @@ import { promisify } from "node:util";
 import { auditLog } from "../core/audit.mjs";
 import { ROOT_DIR, readJson, writeJson } from "../core/env.mjs";
 import { getNicheProfile } from "../core/niche.mjs";
-import { pickMusic } from "./music.mjs";
+import { ensureSoundEffects, fallbackBed, pickMusic } from "./music.mjs";
 
 const execFileAsync = promisify(execFile);
 const CACHE_PATH = "state/render_cache.json";
-const RENDER_PROFILE_VERSION = "h264-yuv420p-aac-v3";
+const RENDER_PROFILE_VERSION = "h264-yuv420p-aac-v4";
 export function computeRenderHash(payload) {
   return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
 }
@@ -105,13 +105,14 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const durationSec = Math.max(10, Math.ceil(voiceResult.durationSec || 30));
   const scenes = timeStoryboard(scriptObj.scenes, durationSec, { words: voiceResult.words, hook: scriptObj.hook });
   const words = voiceResult.words || [];
-  const music = pickMusic({ mood: getNicheProfile().musicMood, seed: videoId });
+  const outDir = path.join(ROOT_DIR, "out", videoId);
+  fs.mkdirSync(outDir, { recursive: true });
+  const music = pickMusic({ mood: getNicheProfile().musicMood, seed: videoId })
+    || fallbackBed({ mood: getNicheProfile().musicMood, seed: videoId, durationSec, dest: path.join(outDir, "bed.wav") });
   const publicMusic = music ? { file: music.file, mood: music.mood, license: music.license, attribution: music.attribution || "" } : undefined;
   const payload = { renderProfile: RENDER_PROFILE_VERSION, scriptObj, visuals, words, durationSec, format, music: publicMusic };
   const hash = computeRenderHash(payload);
   const cache = readJson(CACHE_PATH, {});
-  const outDir = path.join(ROOT_DIR, "out", videoId);
-  fs.mkdirSync(outDir, { recursive: true });
   const out9x16 = path.join(outDir, `${videoId}-9x16.mp4`);
   const out16x9 = path.join(outDir, `${videoId}-16x9.mp4`);
   const wanted = format === "9x16" || format === "16x9" ? [format] : ["9x16", "16x9"];
@@ -122,6 +123,7 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   }
 
   const { projectDir, scenes: copiedScenes, voiceFile, musicFile } = prepareProjectAssets(videoId, visuals, voiceResult, music);
+  ensureSoundEffects(projectDir);
   const propsPath = path.join(outDir, "remotion-props.json");
   const durationFrames = Math.max(300, Math.ceil(durationSec * 30));
   const scriptById = new Map((scriptObj.scenes || []).map((scene) => [scene.id, scene]));

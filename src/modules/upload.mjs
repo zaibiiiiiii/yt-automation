@@ -8,6 +8,7 @@ import { getNicheProfile } from "../core/niche.mjs";
 import { canUploadToday, checkKillSwitch, recordUploadQuota } from "../core/guardrails.mjs";
 import { ytFetch } from "../core/youtubeAuth.mjs";
 import { recordPublishedTopic } from "./scorer.mjs";
+import { thumbnailTitle } from "./freeMedia.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -91,19 +92,42 @@ export function buildDescription(scriptObj, visuals, music, chapters = []) {
   ].join("\n");
 }
 
-async function extractThumbnail(videoPath, thumbPath) {
-  await execFileAsync("ffmpeg", [
-    "-y", "-ss", "1", "-i", videoPath,
-    "-vf", "thumbnail=50,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
-    "-frames:v", "1", "-q:v", "2", thumbPath,
-  ]);
+function drawtextSafe(text) {
+  return String(text || "").replace(/\\/g, "").replace(/[:'%]/g, " ").trim().slice(0, 36);
+}
+
+function thumbnailFont() {
+  return [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+  ].find((file) => fs.existsSync(file));
+}
+
+/** 1280x720 click image: still or a frame, plus two short title lines. */
+export async function composeThumbnail({ videoPath, visuals, title, dest }) {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const still = (visuals || []).find((visual) => visual.kind === "image" && visual.file && fs.existsSync(visual.file))?.file;
+  const font = thumbnailFont();
+  const lines = thumbnailTitle(title).map(drawtextSafe).filter(Boolean).slice(0, 2);
+  const vf = ["scale=1280:720:force_original_aspect_ratio=increase", "crop=1280:720", "eq=contrast=1.12:saturation=1.08", "drawbox=x=0:y=470:w=1280:h=250:color=black@0.48:t=fill"];
+  if (font) {
+    lines.forEach((line, index) => {
+      vf.push(`drawtext=fontfile='${font.replace(/\\/g, "/")}':text='${line}':x=(w-text_w)/2:y=${510 + index * 78}:fontsize=68:fontcolor=white:borderw=5:bordercolor=black`);
+    });
+  }
+  const args = still
+    ? ["-y", "-i", still, "-vf", vf.join(","), "-frames:v", "1", "-q:v", "3", dest]
+    : ["-y", "-ss", "1.2", "-i", videoPath, "-vf", vf.join(","), "-frames:v", "1", "-q:v", "3", dest];
+  await execFileAsync("ffmpeg", args, { timeout: 30_000 });
+  return dest;
 }
 
 /**
  * Upload video to YouTube Data API v3 with synthetic disclosure, publishAt, thumbnail, and credits.
  */
 export async function uploadVideo(
-  { videoId, topic, scriptObj, visuals, videoPath, music, chapters = [] },
+  { videoId, topic, scriptObj, visuals, videoPath, music, chapters = [], thumbPath },
   { dryRun = false } = {}
 ) {
   const ks = checkKillSwitch();
@@ -134,14 +158,15 @@ export async function uploadVideo(
     },
   };
 
-  const thumbPath = path.join(ROOT_DIR, "out", videoId, `${videoId}-thumb.jpg`);
-
-  if (dryRun) {
-    auditLog(videoId, "upload", "dry_run_ok", { publishAt, metadata });
-    return { youtubeVideoId: `dry_${videoId}`, publishAt, dryRun: true };
+  const resolvedThumb = thumbPath || path.join(ROOT_DIR, "out", videoId, `${videoId}-thumb.jpg`);
+  if (videoPath && fs.existsSync(videoPath) && !fs.existsSync(resolvedThumb)) {
+    try { await composeThumbnail({ videoPath, visuals, title: scriptObj.title, dest: resolvedThumb }); } catch { /* Frame grab is enough if type overlay fails. */ }
   }
 
-  await extractThumbnail(videoPath, thumbPath);
+  if (dryRun) {
+    auditLog(videoId, "upload", "dry_run_ok", { publishAt, metadata, thumbPath: fs.existsSync(resolvedThumb) ? resolvedThumb : null });
+    return { youtubeVideoId: `dry_${videoId}`, publishAt, dryRun: true };
+  }
 
   const boundary = `----yt_boundary_${Date.now()}`;
   const videoBytes = fs.readFileSync(videoPath);
@@ -168,8 +193,8 @@ export async function uploadVideo(
   const ytId = uploaded.id;
 
   // Set custom thumbnail
-  if (fs.existsSync(thumbPath)) {
-    const thumbBytes = fs.readFileSync(thumbPath);
+  if (fs.existsSync(resolvedThumb)) {
+    const thumbBytes = fs.readFileSync(resolvedThumb);
     await ytFetch(
       `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(ytId)}`,
       {

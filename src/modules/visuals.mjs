@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { auditLog } from "../core/audit.mjs";
 import { ROOT_DIR } from "../core/env.mjs";
+import { hasPollinationsKey, imageSeed, imageSize, isJpeg, isPng, pollinationsGenerateUrl, pollinationsHeaders, stillPrompt } from "./freeMedia.mjs";
 
 const MAX_CLIP_BYTES = 35 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const VIDEO_LICENSE_RE = /^(Pexels License|CC0|CC BY(?:-SA)?(?:\s|$)|Public domain)/i;
-const IMAGE_LICENSE_RE = /^(CC0|PDM|Public domain|CC BY(?:-SA)?(?:\s|$))/i;
+const IMAGE_LICENSE_RE = /^(CC0|PDM|Public domain|CC BY(?:-SA)?(?:\s|$)|Generated still)/i;
 const USER_AGENT = "VideoStudio/1.0 (+https://yt-automation-ui.vercel.app)";
 
 function safeQuery(value) {
@@ -118,6 +119,25 @@ async function searchWikimediaImage(query, outDir, sceneId) {
   return null;
 }
 
+async function searchGeneratedStill(query, outDir, sceneId, orientation = "landscape") {
+  const size = imageSize(orientation === "portrait" ? "portrait" : "landscape");
+  const url = pollinationsGenerateUrl(stillPrompt(safeQuery(query)), { seed: imageSeed(query), ...size });
+  try {
+    const response = await fetch(url, { headers: pollinationsHeaders(), signal: AbortSignal.timeout(60_000), redirect: "follow" });
+    if (!response.ok) return null;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > MAX_IMAGE_BYTES) return null;
+    const ext = isPng(bytes) ? ".png" : isJpeg(bytes) ? ".jpg" : "";
+    if (!ext) return null;
+    const filepath = path.join(outDir, `${sceneId}${ext}`);
+    fs.writeFileSync(filepath, bytes);
+    const source = hasPollinationsKey() ? "https://gen.pollinations.ai" : "https://image.pollinations.ai";
+    return { kind: "image", file: filepath, license: "Generated still", source, creator: "Pollinations", attributionUrl: "https://pollinations.ai", licenseUrl: "" };
+  } catch {
+    return null;
+  }
+}
+
 async function searchOpenverse(query, outDir, sceneId) {
   try {
     const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(safeQuery(query))}&license=pdm,cc0&page_size=12`;
@@ -165,13 +185,20 @@ export async function loadOrCreateManifest(videoId, { topicQuery = "documentary"
   fs.mkdirSync(workDir, { recursive: true });
   const storyboard = scenes.length ? scenes : [{ id: "scene_1", visualQuery: topicQuery, visualType: "graphic", overlayText: "" }];
   const manifest = [];
+  const keyed = hasPollinationsKey();
+  let generatedStills = 0;
+  const generateLimit = keyed ? 6 : 1;
   for (const [index, scene] of storyboard.entries()) {
     const id = scene.id || `scene_${index + 1}`;
     const query = scene.visualQuery || topicQuery;
-    let asset = scene.visualType === "graphic" ? null : await searchPexels(query, workDir, id, orientation);
+    let asset = await searchPexels(query, workDir, id, orientation);
     if (!asset && scene.visualType === "footage") asset = await searchWikimediaVideo(query, workDir, id);
-    if (!asset && scene.visualType !== "graphic") asset = await searchWikimediaImage(query, workDir, id);
-    if (!asset && scene.visualType !== "graphic") asset = await searchOpenverse(query, workDir, id);
+    if (!asset) asset = await searchWikimediaImage(query, workDir, id);
+    if (!asset) asset = await searchOpenverse(query, workDir, id);
+    if (!asset && generatedStills < generateLimit) {
+      asset = await searchGeneratedStill(query, workDir, id, orientation);
+      if (asset) generatedStills += 1;
+    }
     manifest.push({ id, visualQuery: query, overlayText: scene.overlayText || "", kind: asset?.kind || "graphic", file: asset?.file || "", license: asset?.license || "Original motion graphics", source: asset?.source || "", creator: asset?.creator || "", attributionUrl: asset?.attributionUrl || "", licenseUrl: asset?.licenseUrl || "" });
   }
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
