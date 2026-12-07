@@ -31,6 +31,9 @@ export type AutoVideoProps = {
   voiceFile?: string;
   vertical: boolean;
   brandLabel?: string;
+  musicFile?: string;
+  sfxWhoosh?: string;
+  sfxHit?: string;
 };
 
 const GOLD = "#e6b256";
@@ -400,9 +403,12 @@ function useDuckedVolume(words: AutoVideoWord[], totalFrames: number, fps: numbe
   }, [words, totalFrames, fps, speaking, idle]);
 }
 
-export const AutoVideo: React.FC<AutoVideoProps> = ({ hook, scenes, words, voiceFile, vertical, brandLabel }) => {
+export const AutoVideo: React.FC<AutoVideoProps> = ({ hook, scenes, words, voiceFile, vertical, brandLabel, musicFile, sfxWhoosh, sfxHit }) => {
   const { fps, durationInFrames } = useVideoConfig();
   const bedVolume = useDuckedVolume(words || [], durationInFrames, fps);
+  const bedSrc = musicFile || "audio/drone.wav";
+  const hitSrc = sfxHit || "audio/hit.wav";
+  const whooshSrc = sfxWhoosh || "";
   return (
     <AbsoluteFill style={{ backgroundColor: "#06090f" }}>
       {scenes.map((scene, index) => (
@@ -412,10 +418,17 @@ export const AutoVideo: React.FC<AutoVideoProps> = ({ hook, scenes, words, voice
       ))}
       <Captions words={words || []} vertical={vertical} />
       {voiceFile ? <Audio src={staticFile(voiceFile)} volume={1} /> : null}
-      <Audio src={staticFile("audio/drone.wav")} volume={(f) => bedVolume(f)} loop />
+      <Audio src={staticFile(bedSrc)} volume={(f) => bedVolume(f)} loop />
+      {whooshSrc
+        ? scenes.slice(1).map((scene) => (
+            <Sequence key={`whoosh-${scene.id}`} from={Math.max(0, Math.round((scene.startSec - 0.45) * fps))} durationInFrames={Math.round(0.9 * fps)}>
+              <Audio src={staticFile(whooshSrc)} volume={0.4} />
+            </Sequence>
+          ))
+        : null}
       {scenes.slice(1).map((scene) => (
         <Sequence key={`impact-${scene.id}`} from={Math.max(0, Math.round((scene.startSec - 0.1) * fps))} durationInFrames={Math.round(0.7 * fps)}>
-          <Audio src={staticFile("audio/hit.wav")} volume={0.3} />
+          <Audio src={staticFile(hitSrc)} volume={0.3} />
         </Sequence>
       ))}
       {scenes.length > 2 && (

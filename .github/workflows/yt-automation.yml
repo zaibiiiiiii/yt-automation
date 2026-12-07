@@ -51,6 +51,9 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
+      ELEVENLABS_MODEL: ${{ vars.ELEVENLABS_MODEL }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}

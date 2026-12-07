@@ -90,11 +90,11 @@ async function renderComposition({ projectDir, composition, outPath, propsPath, 
   fs.unlinkSync(normalizedPath);
 }
 
-export async function renderBothFormats({ videoId, scriptObj, voiceResult, visuals, format = "both" }) {
+export async function renderBothFormats({ videoId, scriptObj, voiceResult, visuals, format = "both", musicFile = "", sfx = {} }) {
   const durationSec = Math.max(10, Math.ceil(voiceResult.durationSec || 30));
   const scenes = timeStoryboard(scriptObj.scenes, durationSec, { words: voiceResult.words, hook: scriptObj.hook });
   const words = voiceResult.words || [];
-  const payload = { scriptObj, visuals, words, durationSec, format };
+  const payload = { scriptObj, visuals, words, durationSec, format, musicFile, sfx };
   const hash = computeRenderHash(payload);
   const cache = readJson(CACHE_PATH, {});
   const outDir = path.join(ROOT_DIR, "out", videoId);
@@ -115,7 +115,7 @@ export async function renderBothFormats({ videoId, scriptObj, voiceResult, visua
   const narratedScenes = copiedScenes.map((scene) => ({ ...scene, narration: narrationById.get(scene.id) || scene.narration || "" }));
   for (const aspect of wanted) {
     const vertical = aspect === "9x16";
-    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || "" };
+    const props = { title: scriptObj.title, hook: scriptObj.hook, scenes: timeStoryboard(narratedScenes, durationSec, { words, hook: scriptObj.hook }), words, voiceFile, vertical, brandLabel: process.env.BRAND_LABEL || "", musicFile, sfxWhoosh: sfx.whoosh || "", sfxHit: sfx.hit || "" };
     fs.writeFileSync(propsPath, JSON.stringify(props));
     await renderComposition({ projectDir, composition: vertical ? "AutoVideoVertical" : "AutoVideoWide", outPath: vertical ? out9x16 : out16x9, propsPath, width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, durationFrames });
   }
