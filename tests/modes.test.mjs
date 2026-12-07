@@ -1,0 +1,179 @@
+import "./_setup.mjs";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { ROOT_DIR } from "../src/core/env.mjs";
+import { computeWeights } from "../src/modules/analytics.mjs";
+import { learnedBonus, pickBestTitle } from "../src/modules/hooks.mjs";
+import { imageSeed, overlayLines, pollinationsGenerateUrl, pollinationsImageUrl, thumbnailTitle } from "../src/modules/freeMedia.mjs";
+import { fallbackBed, pickMusic } from "../src/modules/music.mjs";
+import { alignScenesToWords } from "../src/modules/render.mjs";
+import { generateSourcedScript, normalizeDiagram, splitIntoScenes } from "../src/modules/script.mjs";
+import { chapterLines, computeNextPublishAt } from "../src/modules/upload.mjs";
+
+const TEXT = "The fox ran home. It was cold! Nobody saw it leave? By morning the snow had covered everything. The end came quietly.";
+
+test("splitIntoScenes keeps every word and whole sentences", () => {
+  const scenes = splitIntoScenes(TEXT);
+  assert.equal(scenes.join(" "), TEXT);
+  assert.ok(scenes.length >= 2 && scenes.length <= 10);
+});
+
+test("SCRIPT mode narrates the exact text with no research and no hook prepended", async () => {
+  delete process.env.GEMINI_API_KEY; delete process.env.OPENAI_API_KEY;
+  const script = await generateSourcedScript({ title: "Fox", customPrompt: TEXT, contentMode: "script" }, "vid_script_mode");
+  assert.equal(script.fullNarration, TEXT);
+  assert.equal(script.hook, "");
+  assert.deepEqual(script.sources, []);
+  assert.ok(script.scenes.every((s) => s.visualQuery && s.id));
+  const words = TEXT.split(" ").map((w, i) => ({ word: w, startSec: i * 0.4, endSec: i * 0.4 + 0.3 }));
+  const timed = alignScenesToWords(script.scenes, words, script.hook, words.length * 0.4);
+  assert.equal(timed[0].startSec, 0);
+  assert.ok(timed.length === script.scenes.length && timed[1].startSec > 0);
+});
+
+test("STORY mode is labelled fiction and needs no sources (mocked LLM)", async () => {
+  process.env.GEMINI_API_KEY = "x";
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+    title: "The Lantern", hook: "A story about a lantern", hookOptions: ["The lantern burned for 40 years untouched"],
+    scenes: Array.from({ length: 6 }, (_, i) => ({ narration: `Part ${i + 1}.`, visualQuery: `lantern ${i}`, visualType: "image", overlayText: "" })),
+  }) }] } }] }) });
+  try {
+    const script = await generateSourcedScript({ title: "Lantern", customPrompt: "A mystery about a lantern", contentMode: "story" }, "vid_story_mode", { model: "gemini-2.5-flash" });
+    assert.equal(script.isFiction, true);
+    assert.equal(script.contentMode, "story");
+    assert.deepEqual(script.sources, []);
+    assert.equal(script.hook, "The lantern burned for 40 years untouched");
+  } finally { globalThis.fetch = real; delete process.env.GEMINI_API_KEY; }
+});
+
+test("RESEARCH mode failure tells the user what to do next", async () => {
+  process.env.GEMINI_API_KEY = "x";
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => "" });
+  try {
+    await assert.rejects(
+      () => generateSourcedScript({ title: "Obscure thing", customPrompt: "Obscure thing", contentMode: "research" }, "vid_research_fail"),
+      /CONTENT_MODE=script.*CONTENT_MODE=story/s
+    );
+  } finally { globalThis.fetch = real; delete process.env.GEMINI_API_KEY; }
+});
+
+test("analytics learning needs a minimum sample, then derives weights", () => {
+  const meta = Array.from({ length: 6 }, (_, i) => ({
+    youtubeVideoId: `y${i}`, title: i % 2 ? "Why empires collapse quietly" : "Market crash explained", hook: i % 2 ? "Why 3 empires fell?" : "A market story",
+    publishAt: `2026-11-0${i + 1}T${i % 2 ? "17" : "14"}:00:00Z`,
+  }));
+  const rows = meta.map((m, i) => ({
+    youtubeVideoId: m.youtubeVideoId,
+    views: 100 + i * 10,
+    avgViewPct: i % 2 ? 60 : 40,
+    avgViewDurationSec: 20 + i,
+    subscribersGained: i,
+  }));
+  assert.equal(computeWeights(rows.slice(0, 3), meta), null);
+  const w = computeWeights(rows, meta);
+  assert.ok(w.keywordBoosts.empires > 1 && w.keywordBoosts.market < 1);
+  assert.ok(w.hookFeatures.hasNumber > 0);
+  assert.deepEqual(w.bestHoursUtc, [14, 17]);
+  assert.equal(w.avgViewDurationSec, 22.73);
+  assert.equal(w.subscribersGained, 15);
+  assert.ok(learnedBonus("Why 3 empires fell?", { source: "youtube-analytics", hookFeatures: w.hookFeatures }) > 0);
+  assert.equal(learnedBonus("x", null), 0);
+});
+
+test("publish scheduling never double-books a slot", () => {
+  const now = new Date("2026-12-07T10:00:00Z");
+  const first = computeNextPublishAt({ now, bestHours: [14, 17], taken: [] });
+  assert.equal(first, "2026-12-07T14:00:00.000Z");
+  assert.equal(computeNextPublishAt({ now, bestHours: [14, 17], taken: [first] }), "2026-12-07T17:00:00.000Z");
+  assert.equal(computeNextPublishAt({ now, bestHours: [14, 17], taken: [first, "2026-12-07T17:00:00.000Z"] }), "2026-12-08T14:00:00.000Z");
+  // too close to now is skipped
+  assert.equal(computeNextPublishAt({ now: new Date("2026-12-07T13:45:00Z"), bestHours: [14, 17], taken: [] }), "2026-12-07T17:00:00.000Z");
+});
+
+test("diagram labels stay short and comparisons keep two sides", () => {
+  assert.equal(normalizeDiagram({ type: "flow", steps: ["one"] }), null);
+  assert.deepEqual(normalizeDiagram({ type: "compare", steps: ["Warm air rises fast", "Cool air sinks", "extra"] }), { type: "compare", steps: ["Warm air rises fast", "Cool air sinks"] });
+});
+
+test("openrouter sends a fallback list before a single provider", async () => {
+  process.env.OPENROUTER_API_KEY = "test-openrouter";
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const real = globalThis.fetch;
+  let target = "";
+  let body = {};
+  globalThis.fetch = async (url, init = {}) => {
+    target = String(url);
+    body = JSON.parse(init.body);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: "{\"scenes\":[]}" } }] }) };
+  };
+  try {
+    await generateSourcedScript({ title: "Fox", customPrompt: TEXT, contentMode: "script" }, "vid_openrouter", { model: "gpt-4o-mini" });
+    assert.equal(target, "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(body.route, "fallback");
+    assert.ok(body.models.length >= 2);
+    assert.equal(body.models[0], "openai/gpt-4o-mini");
+    assert.equal(body.model, "openai/gpt-4o-mini");
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
+test("chapters start at 0:00 and keep marks at least 10 seconds apart", () => {
+  assert.deepEqual(chapterLines([
+    { startSec: 0, overlayText: "The hook" },
+    { startSec: 8, narration: "Too soon to mark" },
+    { startSec: 12, overlayText: "The cause" },
+    { startSec: 24, narration: "The result lands here today" },
+  ]), ["0:00 The hook", "0:12 The cause", "0:24 The result lands here today"]);
+  assert.deepEqual(chapterLines([{ startSec: 0, overlayText: "Only" }, { startSec: 12, overlayText: "Two" }]), []);
+});
+
+test("free stills, titles, and generated beds stay usable without a stock library", () => {
+  const previous = process.env.POLLINATIONS_API_KEY;
+  delete process.env.POLLINATIONS_API_KEY;
+  const url = pollinationsImageUrl("Ice sheet, Greenland, drone still", imageSeed("ice"));
+  assert.match(url, /^https:\/\/image\.pollinations\.ai\/prompt\//);
+  assert.match(url, /safe=true/);
+  assert.match(pollinationsGenerateUrl("a cat", { seed: 1 }), /image\.pollinations\.ai/);
+  process.env.POLLINATIONS_API_KEY = "sk_test_not_a_real_key";
+  const keyed = pollinationsGenerateUrl("a cat", { seed: 1, width: 768, height: 1280 });
+  assert.match(keyed, /^https:\/\/gen\.pollinations\.ai\/image\//);
+  assert.doesNotMatch(keyed, /sk_/);
+  assert.match(keyed, /flux\.1-schnell/);
+  if (previous) process.env.POLLINATIONS_API_KEY = previous;
+  else delete process.env.POLLINATIONS_API_KEY;
+  assert.deepEqual(overlayLines("Middle East"), { title: "MIDDLE EAST", punch: "", stat: false });
+  assert.deepEqual(overlayLines("44 million km"), { title: "44 million km", punch: "", stat: true });
+  assert.deepEqual(overlayLines("Asia is this big"), { title: "ASIA IS", punch: "this big", stat: false });
+  assert.deepEqual(thumbnailTitle("Why 3 Ice Sheets Are Collapsing Fast"), ["Why 3 Ice", "Sheets Are Collapsing"]);
+  assert.deepEqual(thumbnailTitle(""), ["Watch this"]);
+  const dest = path.join(ROOT_DIR, "work", "bed-test.wav");
+  const bed = fallbackBed({ mood: "dark-cinematic", seed: "s", dest });
+  assert.equal(fs.existsSync(bed.absolutePath), true);
+  assert.match(bed.license, /Original/);
+});
+
+test("music picker only uses licensed, existing tracks and matches mood", () => {
+  assert.equal(pickMusic({ mood: "dark-cinematic", seed: "a" }), null);
+  const dir = path.join(ROOT_DIR, "music");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "a.mp3"), "x"); fs.writeFileSync(path.join(dir, "b.mp3"), "x");
+  fs.writeFileSync(path.join(dir, "library.json"), JSON.stringify({ tracks: [
+    { file: "a.mp3", mood: "dark-cinematic", license: "CC0", attribution: "A" },
+    { file: "b.mp3", mood: "bright", license: "CC0" },
+    { file: "missing.mp3", mood: "dark-cinematic", license: "CC0" },
+    { file: "a.mp3", mood: "dark-cinematic" },
+  ] }));
+  assert.equal(pickMusic({ mood: "dark-cinematic", seed: "s" }).file, "a.mp3");
+  assert.ok(["a.mp3", "b.mp3"].includes(pickMusic({ mood: "unknown", seed: "s" }).file));
+});
+
+test("title picker rejects over-long titles", () => {
+  assert.equal(pickBestTitle(["x".repeat(90), "Why 3 empires fell quietly"], "A title", {}), "Why 3 empires fell quietly");
+});

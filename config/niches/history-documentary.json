@@ -1,0 +1,11 @@
+{
+  "id": "history-documentary",
+  "label": "History documentary",
+  "tone": "grave, cinematic, restrained; concrete dates, places and people; never sensationalise suffering",
+  "targetSeconds": [60, 90],
+  "sceneRange": [7, 10],
+  "hookStyles": ["a single striking moment", "what everyone gets wrong", "the decision that changed everything", "a number that shocks"],
+  "avoid": ["in this video", "you won't believe", "shocking truth", "welcome back"],
+  "musicMood": "dark-cinematic",
+  "brandLabel": ""
+}

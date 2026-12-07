@@ -1,0 +1,11 @@
+{
+  "id": "general",
+  "label": "General explainer",
+  "tone": "clear, confident, curious; plain words; one idea per sentence",
+  "targetSeconds": [45, 75],
+  "sceneRange": [6, 9],
+  "hookStyles": ["surprising number", "contrarian claim", "open question", "stakes", "mini story"],
+  "avoid": ["in this video", "welcome back", "let's dive in", "have you ever wondered", "game changer"],
+  "musicMood": "ambient-neutral",
+  "brandLabel": ""
+}

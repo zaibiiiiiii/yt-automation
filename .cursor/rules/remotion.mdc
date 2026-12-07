@@ -1,0 +1,8 @@
+---
+description: Remotion AutoVideo motion, timing, and brand tokens
+globs: video-project/src/**/*.{tsx,ts,mjs}
+---
+
+Drive daily videos through `AutoVideo.tsx` only. Read `video-project/src/theme.ts` (`THEME.auto`) for colors, type, and timing. Do not add Framer Motion, GSAP, Three.js, or Lottie — Remotion `interpolate` + `<Sequence>` stay on the frame clock.
+
+Cuts, captions, and SFX follow word timestamps (`cueHits` in `cues.mjs`). New overlays are small components inside a Sequence, not a second timeline. `calculateMetadata` sets duration from `scenes[last].endSec`. Real stills live in `public/generated/`; do not invent placeholder shapes.

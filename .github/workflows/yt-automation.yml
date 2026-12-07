@@ -14,6 +14,14 @@ on:
         description: "Run without live uploads/API mutations"
         required: true
         default: "true"
+      content_mode:
+        description: "How to treat the prompt: research (sourced facts) | script (narrate my exact text) | story (original fiction)"
+        required: false
+        default: "research"
+      niche:
+        description: "Channel profile (for example general or baby-garden)"
+        required: false
+        default: "general"
       prompt:
         description: "Custom prompt or narration text"
         required: false
@@ -31,9 +39,9 @@ on:
         required: false
         default: "9x16"
       voice:
-        description: "edge-tts voice name"
+        description: "Voice name or voice ID for the selected TTS provider"
         required: false
-        default: "en-US-AndrewMultilingualNeural"
+        default: ""
 
 jobs:
   run-pipeline:
@@ -50,16 +58,25 @@ jobs:
       YT_CHANNEL_ID: ${{ secrets.YT_CHANNEL_ID }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_MODELS: ${{ vars.OPENROUTER_MODELS || 'google/gemini-3.5-flash,openai/gpt-4o-mini,anthropic/claude-sonnet-4.6,google/gemini-3.8-flash' }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
       ELEVENLABS_MODEL: ${{ vars.ELEVENLABS_MODEL }}
+      TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
+      COMMERCIAL_MODE: ${{ vars.COMMERCIAL_MODE || 'false' }}
       DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+      CONTENT_MODE: ${{ github.event.inputs.content_mode || vars.CONTENT_MODE || 'research' }}
+      NICHE: ${{ github.event.inputs.niche || vars.NICHE || 'general' }}
+      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
       CUSTOM_PROMPT: ${{ github.event.inputs.prompt || '' }}
       FEEDBACK_NOTES: ${{ github.event.inputs.feedback || '' }}
       LLM_MODEL: ${{ github.event.inputs.model || 'gemini-3.5-flash-lite' }}
       VIDEO_FORMAT: ${{ github.event.inputs.format || '9x16' }}
-      TTS_VOICE: ${{ github.event.inputs.voice || 'en-US-AndrewMultilingualNeural' }}
+      TTS_VOICE: ${{ github.event.inputs.voice || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,6 +97,8 @@ jobs:
         run: |
           if [ "${{ github.event.schedule }}" = "15 * * * *" ]; then
             node src/cli.mjs --mode=moderate
+          elif [ "${{ github.event.schedule }}" = "0 11 * * *" ]; then
+            DRY_RUN=true node src/cli.mjs --mode=full
           else
             node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
           fi
@@ -99,10 +118,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rendered-videos
-          path: |
-            out/**
-            logs/audit/**
+          path: out/**/*.mp4
           if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 14
+      - name: Save Run Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-diagnostics
+          path: |
+            logs/audit/**
+            out/**/remotion-props.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Persist topic cooldown and guardrail state
         if: always() && github.ref == 'refs/heads/main' && github.event.inputs.dry_run != 'true'
         run: |
@@ -110,6 +139,7 @@ jobs:
           if [ -f state/analytics_weights.json ]; then git add -f state/analytics_weights.json; fi
           if [ -f state/guardrails.json ]; then git add -f state/guardrails.json; fi
           if [ -f state/quota.json ]; then git add -f state/quota.json; fi
+          if [ -f state/published_meta.json ]; then git add -f state/published_meta.json; fi
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

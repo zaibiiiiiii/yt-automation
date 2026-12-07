@@ -17,9 +17,110 @@ import {
 import { classifyComment } from "../src/modules/moderate.mjs";
 import { routeForApproval } from "../src/modules/router.mjs";
 import { scoreAndSelectTopics } from "../src/modules/scorer.mjs";
-import { enforceClaimSourcing, resolveLlmModel } from "../src/modules/script.mjs";
-import { validateVisualManifest } from "../src/modules/visuals.mjs";
+import { enforceClaimSourcing, enforceSceneSourcing, resolveLlmModel } from "../src/modules/script.mjs";
+import { loadOrCreateManifest, unmatchedVisualFailure, validateVisualManifest } from "../src/modules/visuals.mjs";
+import { browserPlaybackFailures, darkOpeningFailure, runQaChecks } from "../src/modules/qa.mjs";
+import { phraseCaptions } from "../video-project/src/captions.mjs";
+import { cueHits } from "../video-project/src/cues.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
+
+test("video QA requires a browser-compatible H.264/AAC MP4", () => {
+  const compatibleMedia = {
+    format: { format_name: "mov,mp4,m4a,3gp,3g2,mj2", duration: "30" },
+    streams: [
+      { codec_type: "video", codec_name: "h264", pix_fmt: "yuv420p", width: 1080, height: 1920 },
+      { codec_type: "audio", codec_name: "aac" },
+    ],
+  };
+  assert.deepEqual(browserPlaybackFailures(compatibleMedia), []);
+  assert.deepEqual(
+    browserPlaybackFailures({
+      ...compatibleMedia,
+      streams: [
+        { ...compatibleMedia.streams[0], pix_fmt: "yuvj420p" },
+        { ...compatibleMedia.streams[1], codec_name: "mp3" },
+      ],
+    }),
+    [
+      "pixel format yuvj420p is not browser-compatible yuv420p",
+      "audio codec mp3 is not AAC",
+    ]
+  );
+  assert.deepEqual(
+    browserPlaybackFailures({
+      format: { format_name: "matroska" },
+      streams: [{ codec_type: "video", codec_name: "h264", pix_fmt: "yuv420p", width: 640, height: 480 }],
+    }),
+    ["container is not MP4", "video resolution is below 720p or unavailable", "audio stream is missing"]
+  );
+  assert.deepEqual(
+    browserPlaybackFailures({
+      ...compatibleMedia,
+      streams: [{ ...compatibleMedia.streams[0], color_range: "pc" }, compatibleMedia.streams[1]],
+    }),
+    ["color range pc is full-range; upload must be limited-range TV"]
+  );
+});
+
+test("captions break on punctuation, gaps, and a four-word cap", () => {
+  const words = ["Hello", "there.", "This", "is", "four", "words", "now"].map((word, i) => ({ word, startSec: i * 0.3, endSec: i * 0.3 + 0.2 }));
+  words.push({ word: "later", startSec: 4, endSec: 4.2 });
+  const chunks = phraseCaptions(words);
+  assert.deepEqual(chunks.map((chunk) => chunk.words.map((word) => word.word)), [
+    ["Hello", "there."],
+    ["This", "is", "four", "words"],
+    ["now"],
+    ["later"],
+  ]);
+});
+
+test("sfx cues land on the open, spoken keywords, and number overlays", () => {
+  const hits = cueHits({
+    durationSec: 20,
+    words: [
+      { word: "but", startSec: 3.2, endSec: 3.4 },
+      { word: "12", startSec: 8, endSec: 8.2 },
+    ],
+    scenes: [{ startSec: 1, overlayText: "44 million", diagram: { steps: ["A", "B"] } }],
+  });
+  const files = hits.map((hit) => hit.file);
+  assert.ok(files.includes("audio/hit.wav"));
+  assert.ok(files.includes("audio/riser.wav"));
+  assert.ok(files.includes("audio/whoosh.wav"));
+  assert.ok(files.includes("audio/pop.wav"));
+  assert.equal(cueHits({ durationSec: 8 }).some((hit) => hit.file.includes("riser")), false);
+});
+
+test("research scenes without a fetched source are dropped", () => {
+  const sources = [{ id: "SRC-1", evidence: "fetched text" }];
+  const kept = enforceSceneSourcing([
+    { narration: "Supported.", visualQuery: "lab bench close up", sourceIds: ["SRC-1"] },
+    { narration: "Invented.", visualQuery: "random skyline", sourceIds: ["SRC-99"] },
+    { narration: "Uncited.", visualQuery: "empty street" },
+  ], sources);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].narration, "Supported.");
+});
+
+test("placeholder-heavy storyboards are refused before render", () => {
+  const graphic = { kind: "graphic", file: "" };
+  const image = { kind: "image", file: "a.jpg" };
+  assert.match(unmatchedVisualFailure([graphic, graphic, image, image]), /2 of 4/);
+  assert.equal(unmatchedVisualFailure([image, image, image, graphic]), null);
+  assert.equal(unmatchedVisualFailure(
+    [{ id: "a", kind: "graphic" }, { id: "b", kind: "graphic" }, { id: "c", kind: "image", file: "a.jpg" }, { id: "d", kind: "image", file: "b.jpg" }],
+    [{ id: "a", diagram: { steps: ["Heat", "Expand"] } }, { id: "b", diagram: { steps: ["Before", "After"] } }],
+  ), null);
+  assert.equal(darkOpeningFailure(4.2), "opening is too dark (average luma 4.2; start on a visible frame)");
+  assert.equal(darkOpeningFailure(40), null);
+});
+
+test("QA rejects a run with no rendered video files", async () => {
+  await assert.rejects(
+    runQaChecks({ videoId: "missing_render", scriptObj: { fullNarration: "" }, words: [] }, { dryRun: true }),
+    /No rendered video files provided/
+  );
+});
 
 test("retired model IDs upgrade to the active model instead of failing the run", () => {
   const active = process.env.GEMINI_ACTIVE_MODEL || "gemini-3.5-flash-lite";
@@ -122,8 +223,58 @@ test("visual manifest validates licenses and files", () => {
   // Wikimedia CC BY-SA video must be accepted (previously rejected: only "Pexels License" passed)
   const ok = validateVisualManifest([{ id: "ok", visualQuery: "x", kind: "video", file, license: "CC BY-SA 4.0" }], "t");
   assert.equal(ok.length, 1);
+  const imageFile = path.join(dir, "licensed.jpg");
+  fs.writeFileSync(imageFile, "x");
+  assert.equal(validateVisualManifest([{ id: "image", visualQuery: "x", kind: "image", file: imageFile, license: "CC BY 4.0" }], "t").length, 1);
   assert.equal(validateVisualManifest([{ id: "g", visualQuery: "x", kind: "graphic", file: "", license: "Original motion graphics" }], "t").length, 1);
+  const generated = path.join(dir, "gen.jpg");
+  fs.writeFileSync(generated, "x");
+  assert.equal(validateVisualManifest([{ id: "gen", visualQuery: "x", kind: "image", file: generated, license: "Generated still" }], "t").length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("visual sourcing uses attributed Wikimedia images when stock video is unavailable", async () => {
+  const videoId = "commons_image_test";
+  const workDir = path.join(ROOT_DIR, "work", videoId);
+  fs.rmSync(workDir, { recursive: true, force: true });
+  const realFetch = globalThis.fetch;
+  const oldPexels = process.env.PEXELS_API_KEY;
+  delete process.env.PEXELS_API_KEY;
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith("https://commons.wikimedia.org/w/api.php?")) {
+      return { ok: true, json: async () => ({ query: { pages: [{
+        title: "File:Monarch butterfly.jpg",
+        imageinfo: [{
+          url: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Monarch.jpg/1800px-Monarch.jpg",
+          thumburl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Monarch.jpg/1800px-Monarch.jpg",
+          mime: "image/jpeg", thumbmime: "image/jpeg", size: 1200, thumbsize: 1200,
+          descriptionurl: "https://commons.wikimedia.org/wiki/File:Monarch_butterfly.jpg",
+          extmetadata: { LicenseShortName: { value: "CC BY-SA 4.0" }, Artist: { value: "Test photographer" }, LicenseUrl: { value: "https://creativecommons.org/licenses/by-sa/4.0/" } },
+        }],
+      }] } }) };
+    }
+    if (String(url).startsWith("https://upload.wikimedia.org/")) {
+      return { ok: true, headers: { get: (name) => name === "content-type" ? "image/jpeg" : "3" }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+    }
+    throw new Error(`Unexpected visual request: ${url}`);
+  };
+  try {
+    const manifest = await loadOrCreateManifest(videoId, {
+      topicQuery: "monarch butterfly",
+      scenes: [{ id: "scene_1", visualQuery: "Monarch butterfly on milkweed", visualType: "image" }],
+      orientation: "landscape",
+    });
+    assert.equal(manifest[0].kind, "image");
+    assert.equal(manifest[0].license, "CC BY-SA 4.0");
+    assert.equal(manifest[0].creator, "Test photographer");
+    assert.equal(manifest[0].attributionUrl, "https://commons.wikimedia.org/wiki/File:Monarch_butterfly.jpg");
+    assert.equal(fs.existsSync(manifest[0].file), true);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (oldPexels === undefined) delete process.env.PEXELS_API_KEY;
+    else process.env.PEXELS_API_KEY = oldPexels;
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
 });
 
 test("scene timing follows real word timestamps", () => {

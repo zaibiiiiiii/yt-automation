@@ -6,11 +6,13 @@ import {
   OffthreadVideo,
   Sequence,
   interpolate,
-  spring,
   staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { phraseCaptions } from "./captions.mjs";
+import { cueHits } from "./cues.mjs";
+import { THEME } from "./theme";
 
 export type AutoVideoScene = {
   id: string;
@@ -18,9 +20,9 @@ export type AutoVideoScene = {
   endSec: number;
   visualQuery: string;
   overlayText?: string;
+  diagram?: { type: "flow" | "compare"; steps: string[] } | null;
   kind: "video" | "image" | "graphic";
   file?: string;
-  narration?: string;
 };
 export type AutoVideoWord = { word: string; startSec: number; endSec: number };
 export type AutoVideoProps = {
@@ -32,293 +34,111 @@ export type AutoVideoProps = {
   vertical: boolean;
   brandLabel?: string;
   musicFile?: string;
-  sfxWhoosh?: string;
-  sfxHit?: string;
 };
 
-const GOLD = "#e6b256";
-const FONT_DISPLAY = '"Arial Black", "Archivo Black", Impact, sans-serif';
-const FONT_BODY = '"Helvetica Neue", Arial, sans-serif';
+const MOVES = ["push", "tilt", "flip", "orbit", "punch"] as const;
+const FILLS = THEME.auto.fills;
 
-/** Ken Burns moves, varied per scene so consecutive scenes never repeat. */
-function kenBurns(frame: number, durationFrames: number, index: number) {
-  const p = Math.min(1, Math.max(0, frame / Math.max(1, durationFrames)));
-  const eased = p * p * (3 - 2 * p); // smoothstep
-  switch (index % 4) {
-    case 0: // push in
-      return { scale: 1.02 + eased * 0.12, x: 0, y: 0 };
-    case 1: // pull out
-      return { scale: 1.16 - eased * 0.12, x: 0, y: 0 };
-    case 2: { // pan left→right
-      const x = interpolate(eased, [0, 1], [-38, 38]);
-      return { scale: 1.14, x, y: 0 };
-    }
-    default: {
-      // pan right→left with slight rise
-      const x = interpolate(eased, [0, 1], [34, -34]);
-      return { scale: 1.14, x, y: interpolate(eased, [0, 1], [10, -10]) };
-    }
+function camera(move: (typeof MOVES)[number], progress: number, enter: number, vertical: boolean) {
+  const amp = vertical ? 18 : 12;
+  if (move === "tilt") return { scale: 1.08, x: 0, y: 0, rx: interpolate(progress, [0, 1], [-5, 5]), ry: interpolate(progress, [0, 1], [-8, 8]) };
+  if (move === "flip") return { scale: interpolate(enter, [0, 1], [1.04, 1]), x: 0, y: 0, rx: 0, ry: interpolate(enter, [0, 1], [82, 0]) };
+  if (move === "orbit") return { scale: 1.1, x: Math.cos(progress * Math.PI * 2) * amp * 0.4, y: Math.sin(progress * Math.PI * 2) * amp * 0.22, rx: Math.sin(progress * Math.PI) * 4, ry: interpolate(progress, [0, 1], [-9, 9]) };
+  if (move === "punch") return { scale: interpolate(progress, [0, 1], [1.1, 1.02]), x: 0, y: 0, rx: 0, ry: 0 };
+  return { scale: interpolate(progress, [0, 1], [1.05, 1]), x: 0, y: 0, rx: 0, ry: 0 };
+}
+
+const Glare: React.FC<{ frame: number }> = ({ frame }) => {
+  const x = interpolate(frame, [3, 20], [-70, 160], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const opacity = interpolate(frame, [3, 10, 20], [0, 0.55, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  if (opacity < 0.02) return null;
+  return <div style={{ position: "absolute", inset: 0, pointerEvents: "none", background: `linear-gradient(115deg, transparent ${x - 14}%, rgba(255,255,255,.55) ${x}%, transparent ${x + 14}%)`, opacity }} />;
+};
+
+const Ripple: React.FC<{ frame: number }> = ({ frame }) => {
+  const scale = interpolate(frame, [0, 16], [0.35, 1.7], { extrapolateRight: "clamp" });
+  const opacity = interpolate(frame, [0, 16], [0.45, 0], { extrapolateRight: "clamp" });
+  if (opacity < 0.03) return null;
+  return <div style={{ position: "absolute", left: "50%", top: "38%", width: 280, height: 280, marginLeft: -140, marginTop: -140, borderRadius: "50%", border: "3px solid rgba(255,255,255,.7)", transform: `scale(${scale})`, opacity }} />;
+};
+
+function overlayLines(text: string) {
+  const words = String(text || "").replace(/[^\w\s²°%-]/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  if (!words.length) return { title: "", punch: "", stat: false };
+  const joined = words.join(" ");
+  if (/\d/.test(joined)) return { title: joined, punch: "", stat: true };
+  if (words.length <= 3) return { title: joined.toUpperCase(), punch: "", stat: false };
+  return { title: words.slice(0, -2).join(" ").toUpperCase(), punch: words.slice(-2).join(" ").toLowerCase(), stat: false };
+}
+
+const GRID = "repeating-linear-gradient(0deg,#32363e 0 1px,#252830 1px 72px),repeating-linear-gradient(90deg,#32363e 0 1px,#252830 1px 72px)";
+
+const FlowWidget: React.FC<{ diagram: NonNullable<AutoVideoScene["diagram"]>; frame: number; vertical: boolean; full?: boolean }> = ({ diagram, frame, vertical, full = false }) => {
+  const steps = diagram.steps;
+  const compare = diagram.type === "compare";
+  if (compare) {
+    return (
+      <div style={{ display: "flex", width: "100%", height: full ? "100%" : vertical ? 280 : 200 }}>
+        {steps.map((step, index) => {
+          const shown = interpolate(frame, [4 + index * 6, 14 + index * 6], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+          return (
+            <div key={`${step}-${index}`} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: index === 0 ? THEME.auto.compareA : THEME.auto.compareB, borderLeft: index === 1 ? `8px solid ${THEME.auto.divider}` : "none", opacity: shown }}>
+              <div style={{ color: "white", fontFamily: "Arial,sans-serif", fontWeight: 900, fontSize: vertical ? 40 : 34, letterSpacing: 2, textAlign: "center", textShadow: "0 4px 16px #000", textTransform: "uppercase", padding: 16 }}>{step}</div>
+            </div>
+          );
+        })}
+      </div>
+    );
   }
-}
-
-/** Group karaoke words into phrase-sized chunks that never break mid-sentence. */
-function chunkWords(words: AutoVideoWord[], maxWords: number) {
-  const chunks: Array<{ items: Array<{ word: AutoVideoWord; globalIndex: number }>; startSec: number; endSec: number }> = [];
-  let current: Array<{ word: AutoVideoWord; globalIndex: number }> = [];
-  const flush = () => {
-    if (current.length) {
-      chunks.push({
-        items: current,
-        startSec: current[0].word.startSec,
-        endSec: current[current.length - 1].word.endSec,
-      });
-      current = [];
-    }
-  };
-  words.forEach((word, globalIndex) => {
-    current.push({ word, globalIndex });
-    const isClauseEnd = /[.!?,;:—]$/.test(word.word) || /[.!?]$/.test(word.word.replace(/[^\p{L}\p{N}.,!?;:—]$/u, ""));
-    if (current.length >= maxWords || isClauseEnd) flush();
-  });
-  flush();
-  return chunks;
-}
-
-/** Scene-level enter envelope for TEXT only: quick rise, never a full-frame dip
- *  (fading the whole frame toward the dark background trips the black-frame QA gate). */
-function textEnter(frame: number) {
-  return interpolate(frame, [0, 8], [0, 1], { extrapolateRight: "clamp" });
-}
-
-const Scene: React.FC<{
-  scene: AutoVideoScene;
-  index: number;
-  hook: string;
-  vertical: boolean;
-  brandLabel?: string;
-}> = ({ scene, index, hook, vertical, brandLabel }) => {
-  const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
-  const durationFrames = Math.max(1, Math.round((scene.endSec - scene.startSec) * fps));
-  const kb = kenBurns(frame, durationFrames, index);
-  const textIn = textEnter(frame);
-  const isHookScene = scene.startSec < 4 && index === 0;
-
-  const overlayWords = React.useMemo(
-    () => String(scene.overlayText || "").split(/\s+/).filter(Boolean).slice(0, vertical ? 6 : 8),
-    [scene.overlayText, vertical]
-  );
-
   return (
-    <AbsoluteFill style={{ backgroundColor: "#0a1018", overflow: "hidden" }}>
-      {/* ---- visual layer ---- */}
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 14, width: "100%", padding: full ? 24 : 0 }}>
+      {steps.map((step, index) => {
+        const shown = interpolate(frame, [6 + index * 8, 16 + index * 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+        return (
+            <div key={`${step}-${index}`} style={{ opacity: shown, transform: `perspective(700px) rotateX(${(1 - shown) * 68}deg) translateY(${(1 - shown) * 10}px)`, transformOrigin: "top", background: FILLS[index % FILLS.length], color: "#111", fontFamily: "Arial,sans-serif", fontWeight: 900, fontSize: vertical ? 32 : 26, letterSpacing: 1, textTransform: "uppercase", padding: "10px 18px" }}>{step}</div>
+        );
+      })}
+    </div>
+  );
+};
+
+const Scene: React.FC<{ scene: AutoVideoScene; index: number; hook: string; vertical: boolean; ctaFromSec: number }> = ({ scene, index, hook, vertical, ctaFromSec }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const duration = Math.max(1, (scene.endSec - scene.startSec) * fps);
+  const progress = frame / duration;
+  const enter = interpolate(frame, [0, THEME.auto.enterFrames], [0, 1], { extrapolateRight: "clamp" });
+  const move = camera(MOVES[index % MOVES.length], progress, enter, vertical);
+  const inCta = scene.startSec + frame / fps >= ctaFromSec;
+  const hasAsset = (scene.kind === "video" || scene.kind === "image") && Boolean(scene.file);
+  const lines = overlayLines(scene.overlayText || (scene.startSec === 0 ? hook : ""));
+  const mediaStyle = { width: "100%", height: "100%", objectFit: "cover" as const, filter: "contrast(1.08) saturate(1.05)", transform: `perspective(1200px) rotateX(${move.rx}deg) rotateY(${move.ry}deg) scale(${move.scale}) translate(${move.x}px, ${move.y}px)` };
+  return (
+    <AbsoluteFill style={{ backgroundColor: THEME.auto.bg, overflow: "hidden" }}>
       {scene.kind === "video" && scene.file ? (
-        <OffthreadVideo
-          src={staticFile(scene.file)}
-          muted
-          style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${kb.scale}) translate(${kb.x}px, ${kb.y}px)` }}
-        />
+        <OffthreadVideo src={staticFile(scene.file)} muted style={mediaStyle} />
       ) : scene.kind === "image" && scene.file ? (
-        <>
-          {/* blurred cover backdrop for letterboxed images + sharp Ken Burns foreground */}
-          <AbsoluteFill style={{ overflow: "hidden" }}>
-            <Img
-              src={staticFile(scene.file)}
-              style={{ width: "110%", height: "110%", objectFit: "cover", filter: "blur(34px) brightness(.5) saturate(1.15)", transform: `scale(${1.05 + kb.scale * 0.04})`, marginLeft: "-5%", marginTop: "-5%" }}
-            />
-          </AbsoluteFill>
-          <AbsoluteFill style={{ display: "flex", alignItems: "center", justifyContent: "center", paddingTop: vertical ? "9%" : "6%" }}>
-            <Img
-              src={staticFile(scene.file)}
-              style={{ maxWidth: vertical ? "94%" : "88%", maxHeight: vertical ? "58%" : "68%", objectFit: "contain", transform: `scale(${kb.scale}) translate(${kb.x / 2}px, ${kb.y / 2}px)`, boxShadow: "0 40px 120px rgba(0,0,0,.65)", borderRadius: 10 }}
-            />
-          </AbsoluteFill>
-        </>
+        <Img src={staticFile(scene.file)} style={mediaStyle} />
       ) : (
-        /* ---- designed motion-graphic scene ---- */
-        <AbsoluteFill style={{ background: "linear-gradient(150deg, #0a1220 0%, #0c1626 45%, #070b13 100%)" }}>
-          {/* drifting glow orbs */}
-          {[0, 1, 2].map((o) => (
-            <div
-              key={o}
-              style={{
-                position: "absolute",
-                width: width * (0.34 + o * 0.13),
-                height: width * (0.34 + o * 0.13),
-                borderRadius: "50%",
-                background: o === 1 ? `radial-gradient(circle, rgba(230,178,86,.16), transparent 70%)` : `radial-gradient(circle, rgba(72,120,190,${0.14 - o * 0.03}), transparent 70%)`,
-                filter: "blur(6px)",
-                left: `${12 + o * 26 + Math.sin(frame / (70 + o * 25) + o) * 6}%`,
-                top: `${8 + o * 21 + Math.cos(frame / (85 + o * 20) + o) * 5}%`,
-              }}
-            />
-          ))}
-          {/* parallax grid lines */}
-          {[0, 1, 2, 3, 4].map((g) => (
-            <div
-              key={g}
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: `${14 + g * 18}%`,
-                height: 1,
-                background: "linear-gradient(90deg, transparent, rgba(255,255,255,.05) 20%, rgba(255,255,255,.05) 80%, transparent)",
-                transform: `translateX(${Math.sin(frame / 140 + g) * (18 + g * 6)}px)`,
-              }}
-            />
-          ))}
-          {/* slow light sweep */}
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: `linear-gradient(${115}deg, transparent 30%, rgba(255,255,255,.045) 50%, transparent 70%)`,
-              transform: `translateX(${interpolate(((frame % 130) / 130), [0, 1], [-width, width])}px)`,
-            }}
-          />
-          {/* oversized ghost numeral for depth */}
-          <div
-            style={{
-              position: "absolute",
-              right: vertical ? "-4%" : "3%",
-              bottom: vertical ? "6%" : "-6%",
-              fontSize: vertical ? width * 0.62 : height * 0.78,
-              fontFamily: FONT_DISPLAY,
-              fontWeight: 900,
-              color: "rgba(255,255,255,.035)",
-              lineHeight: 1,
-              transform: `translateY(${Math.sin(frame / 60) * 8}px)`,
-            }}
-          >
-            {String(index + 1).padStart(2, "0")}
-          </div>
+        <AbsoluteFill style={{ background: scene.diagram?.type === "compare" ? THEME.auto.bgDeep : GRID }}>
+          {scene.diagram ? <FlowWidget diagram={scene.diagram} frame={frame} vertical={vertical} full /> : null}
         </AbsoluteFill>
       )}
-
-      {/* ---- cinematic scrims ---- */}
-      <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(3,6,11,.62), transparent 30%, transparent 55%, rgba(3,6,11,.88))" }} />
-      <AbsoluteFill style={{ boxShadow: `inset 0 0 ${vertical ? 260 : 200}px rgba(0,0,0,.55)` }} />
-
-      {/* ---- brand chip ---- */}
-      {brandLabel ? (
-        <div
-          style={{
-            position: "absolute",
-            top: vertical ? 96 : 64,
-            left: vertical ? 48 : 90,
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            color: GOLD,
-            fontFamily: FONT_BODY,
-            fontWeight: 700,
-            fontSize: vertical ? 24 : 19,
-            letterSpacing: 5,
-            opacity: textIn,
-          }}
-        >
-          <span style={{ width: 42, height: 2.5, background: GOLD }} />
-          {brandLabel.toUpperCase()}
-        </div>
+      {hasAsset ? <AbsoluteFill style={{ background: "linear-gradient(180deg,rgba(0,0,0,.18),transparent 22%,transparent 58%,rgba(0,0,0,.35))" }} /> : null}
+      {hasAsset ? <Glare frame={frame} /> : null}
+      {scene.diagram && hasAsset && !inCta ? (
+        <div style={{ position: "absolute", left: 0, right: 0, top: vertical ? 220 : 120 }}><FlowWidget diagram={scene.diagram} frame={frame} vertical={vertical} /></div>
       ) : null}
-
-      {/* ---- kinetic overlay: words pop in on a spring, one by one ---- */}
-      {!isHookScene && overlayWords.length > 0 && (
-        <div
-          style={{
-            position: "absolute",
-            top: vertical ? "20%" : "17%",
-            left: vertical ? 52 : 96,
-            right: vertical ? 52 : 96,
-            display: "flex",
-            flexWrap: "wrap",
-            gap: vertical ? "2px 14px" : "0px 18px",
-          }}
-        >
-          {overlayWords.map((w, i) => {
-            const s = spring({ frame: frame - i * 3, fps, config: { damping: 200, mass: 0.6 } });
-            return (
-              <span
-                key={`${scene.id}-${i}`}
-                style={{
-                  fontFamily: FONT_DISPLAY,
-                  fontSize: vertical ? 84 : 66,
-                  fontWeight: 900,
-                  color: "#fff",
-                  lineHeight: 0.98,
-                  textTransform: "uppercase",
-                  letterSpacing: -1,
-                  textShadow: "0 10px 40px rgba(0,0,0,.8)",
-                  opacity: Math.min(1, s * 1.4),
-                  transform: `translateY(${(1 - s) * 34}px) scale(${0.92 + s * 0.08})`,
-                  display: "inline-block",
-                }}
-              >
-                {w}
-              </span>
-            );
-          })}
+      {lines.title && !scene.diagram && !inCta && (
+        <div style={{ position: "absolute", top: lines.stat ? "28%" : "30%", left: 40, right: 40, textAlign: "center", opacity: enter }}>
+          {lines.stat ? <Ripple frame={frame} /> : null}
+          <div style={{ position: "relative", overflow: "hidden", color: "white", fontFamily: "Arial,sans-serif", fontWeight: 900, fontSize: lines.stat ? (vertical ? 92 : 78) : (vertical ? 86 : 72), letterSpacing: lines.stat ? 1 : 6, lineHeight: 0.95, textShadow: "0 0 42px rgba(180,255,140,.45), 0 6px 22px #000" }}>
+            {lines.title}
+            <Glare frame={frame} />
+          </div>
+          {lines.punch ? <div style={{ marginTop: 18, color: "white", fontFamily: "Arial,sans-serif", fontWeight: 700, fontSize: vertical ? 36 : 30, textShadow: "0 3px 14px #000" }}>{lines.punch}</div> : null}
         </div>
       )}
-
-      {/* ---- animated hook title (first scene only) ---- */}
-      {isHookScene && (
-        <div style={{ position: "absolute", top: vertical ? "24%" : "20%", left: vertical ? 56 : 96, right: vertical ? 56 : 96 }}>
-          {String(hook || scene.overlayText || "")
-            .split(/\s+/)
-            .filter(Boolean)
-            .slice(0, vertical ? 9 : 10)
-            .map((w, i) => {
-              const s = spring({ frame: frame - 4 - i * 2.2, fps, config: { damping: 200, mass: 0.7 } });
-              return (
-                <span
-                  key={`hook-${i}`}
-                  style={{
-                    display: "inline-block",
-                    fontFamily: FONT_DISPLAY,
-                    fontSize: vertical ? 76 : 72,
-                    fontWeight: 900,
-                    color: i === Math.min(2, i) ? "#fff" : "#fff",
-                    lineHeight: 1.02,
-                    textTransform: "uppercase",
-                    letterSpacing: -1,
-                    textShadow: "0 12px 44px rgba(0,0,0,.85)",
-                    marginRight: 20,
-                    opacity: Math.min(1, s * 1.35),
-                    transform: `translateY(${(1 - s) * 42}px)`,
-                  }}
-                >
-                  {w}
-                </span>
-              );
-            })}
-          {/* gold rule sweeps under the hook */}
-          <div
-            style={{
-              marginTop: 26,
-              height: 4,
-              borderRadius: 4,
-              background: `linear-gradient(90deg, ${GOLD}, rgba(230,178,86,.25))`,
-              width: interpolate(frame, [6, 34], [0, vertical ? 320 : 420], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
-            }}
-          />
-        </div>
-      )}
-
-      {/* ---- scene transition accent: gold flash line on entry ---- */}
-      <div
-        style={{
-          position: "absolute",
-          left: 0,
-          top: vertical ? "12%" : "10%",
-          height: 3,
-          background: `linear-gradient(90deg, transparent, ${GOLD}, transparent)`,
-          width: "100%",
-          opacity: interpolate(frame, [0, 5, 16], [0, 0.9, 0], { extrapolateRight: "clamp" }),
-          transform: `translateX(${interpolate(frame, [0, 16], [-width * 0.4, width * 0.4], { extrapolateRight: "clamp" })}px)`,
-        }}
-      />
     </AbsoluteFill>
   );
 };
@@ -327,113 +147,53 @@ const Captions: React.FC<{ words: AutoVideoWord[]; vertical: boolean }> = ({ wor
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const sec = frame / fps;
-  const chunks = React.useMemo(() => chunkWords(words, vertical ? 3 : 5), [words, vertical]);
-  const activeChunk = chunks.find((c) => sec >= c.startSec - 0.12 && sec <= c.endSec + 0.1);
-  if (!activeChunk) return null;
-  const activeIndex = activeChunk.items.findIndex((it) => sec >= it.word.startSec && sec < it.word.endSec + 0.06);
+  const chunk = phraseCaptions(words, { maxWords: THEME.auto.captionMaxWords }).find((item) => sec >= item.startSec - 0.04 && sec < item.endSec + 0.18);
+  if (!chunk) return null;
   return (
-    <div
-      style={{
-        position: "absolute",
-        bottom: vertical ? 260 : 96,
-        left: vertical ? 40 : 110,
-        right: vertical ? 40 : 110,
-        display: "flex",
-        justifyContent: "center",
-        flexWrap: "wrap",
-        gap: vertical ? "6px 10px" : "4px 12px",
-        fontFamily: FONT_BODY,
-        fontSize: vertical ? 52 : 44,
-        fontWeight: 800,
-        lineHeight: 1.12,
-        textAlign: "center",
-      }}
-    >
-      {activeChunk.items.map((it, i) => {
-        const isActive = i === activeIndex;
-        const pop = spring({ frame: frame - Math.round(it.word.startSec * fps), fps, config: { damping: 200, mass: 0.4 } });
-        return (
-          <span
-            key={`${it.globalIndex}-${it.word.word}`}
-            style={{
-              color: isActive ? "#0b0e14" : "#fff",
-              background: isActive ? GOLD : "rgba(4,8,14,.66)",
-              padding: vertical ? "6px 16px" : "3px 13px",
-              borderRadius: 10,
-              textShadow: isActive ? "none" : "0 3px 16px #000",
-              transform: `scale(${isActive ? 1 + 0.1 * Math.min(1, pop) : 1})`,
-              display: "inline-block",
-              transition: "none",
-            }}
-          >
-            {it.word.word}
-          </span>
-        );
-      })}
+    <div style={{ position: "absolute", bottom: vertical ? 280 : 110, left: 48, right: 48, textAlign: "center", fontFamily: "Arial,sans-serif", fontSize: vertical ? 40 : 32, fontWeight: 800, lineHeight: 1.15, color: "white", textShadow: "0 2px 10px #000, 0 0 4px #000" }}>
+      {chunk.words.map((word) => word.word).join(" ")}
     </div>
   );
 };
 
-/** Smooth music ducking: bed drops while the narrator speaks, breathes up in gaps. */
-function useDuckedVolume(words: AutoVideoWord[], totalFrames: number, fps: number, speaking = 0.11, idle = 0.3) {
-  return React.useMemo(() => {
-    const duck = new Float32Array(totalFrames + 1).fill(idle);
-    for (const w of words) {
-      const from = Math.max(0, Math.floor((w.startSec - 0.25) * fps));
-      const to = Math.min(totalFrames, Math.ceil((w.endSec + 0.25) * fps));
-      for (let f = from; f <= to; f++) duck[f] = Math.min(duck[f], speaking);
-    }
-    // moving-average smoothing so the ducking breathes instead of snapping
-    const smooth = new Float32Array(totalFrames + 1);
-    const win = Math.round(fps * 0.35);
-    for (let f = 0; f <= totalFrames; f++) {
-      let acc = 0;
-      let n = 0;
-      for (let k = f - win; k <= f + win; k++) {
-        if (k >= 0 && k <= totalFrames) {
-          acc += duck[k];
-          n++;
-        }
-      }
-      smooth[f] = n ? acc / n : idle;
-    }
-    return (f: number) => smooth[Math.max(0, Math.min(totalFrames, Math.round(f)))];
-  }, [words, totalFrames, fps, speaking, idle]);
-}
+/** Music volume that dips while the narrator speaks and recovers in the gaps (smooth, no pumping). */
+export const duckedVolume = (words: AutoVideoWord[], fps: number, base: number, duck = 0.3) => (frame: number) => {
+  const t = frame / fps;
+  let dist = Infinity;
+  for (const w of words) {
+    if (t >= w.startSec && t <= w.endSec) { dist = 0; break; }
+    dist = Math.min(dist, t < w.startSec ? w.startSec - t : t - w.endSec);
+    if (w.startSec - t > 1) break;
+  }
+  return base * interpolate(dist, [0, 0.45], [duck, 1], { extrapolateRight: "clamp" });
+};
 
-export const AutoVideo: React.FC<AutoVideoProps> = ({ hook, scenes, words, voiceFile, vertical, brandLabel, musicFile, sfxWhoosh, sfxHit }) => {
-  const { fps, durationInFrames } = useVideoConfig();
-  const bedVolume = useDuckedVolume(words || [], durationInFrames, fps);
-  const bedSrc = musicFile || "audio/drone.wav";
-  const hitSrc = sfxHit || "audio/hit.wav";
-  const whooshSrc = sfxWhoosh || "";
-  return (
-    <AbsoluteFill style={{ backgroundColor: "#06090f" }}>
-      {scenes.map((scene, index) => (
-        <Sequence key={scene.id} from={Math.round(scene.startSec * fps)} durationInFrames={Math.max(1, Math.round((scene.endSec - scene.startSec) * fps))}>
-          <Scene scene={scene} index={index} hook={hook} vertical={vertical} brandLabel={brandLabel} />
-        </Sequence>
-      ))}
-      <Captions words={words || []} vertical={vertical} />
-      {voiceFile ? <Audio src={staticFile(voiceFile)} volume={1} /> : null}
-      <Audio src={staticFile(bedSrc)} volume={(f) => bedVolume(f)} loop />
-      {whooshSrc
-        ? scenes.slice(1).map((scene) => (
-            <Sequence key={`whoosh-${scene.id}`} from={Math.max(0, Math.round((scene.startSec - 0.45) * fps))} durationInFrames={Math.round(0.9 * fps)}>
-              <Audio src={staticFile(whooshSrc)} volume={0.4} />
-            </Sequence>
-          ))
-        : null}
-      {scenes.slice(1).map((scene) => (
-        <Sequence key={`impact-${scene.id}`} from={Math.max(0, Math.round((scene.startSec - 0.1) * fps))} durationInFrames={Math.round(0.7 * fps)}>
-          <Audio src={staticFile(hitSrc)} volume={0.3} />
-        </Sequence>
-      ))}
-      {scenes.length > 2 && (
-        <Sequence from={Math.round(scenes[Math.floor(scenes.length * 0.72)].startSec * fps)} durationInFrames={Math.round(2.4 * fps)}>
-          <Audio src={staticFile("audio/riser.wav")} volume={0.22} />
-        </Sequence>
-      )}
-    </AbsoluteFill>
-  );
+export const AutoVideo: React.FC<AutoVideoProps> = ({ title, hook, scenes, words, voiceFile, vertical, brandLabel, musicFile }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const sec = frame / fps;
+  const durationSec = scenes.length ? scenes[scenes.length - 1].endSec : 0;
+  const ctaFromSec = Math.max(0, durationSec - THEME.auto.ctaSec);
+  const showCta = durationSec > 8 && sec >= ctaFromSec;
+  const brandIn = interpolate(frame, [0, 16], [0, 1], { extrapolateRight: "clamp" });
+  const progress = durationSec > 0 ? Math.max(0, Math.min(1, sec / durationSec)) : 0;
+  return <AbsoluteFill style={{ backgroundColor: THEME.auto.bg }}>
+    {scenes.map((scene, index) => <Sequence key={scene.id} from={Math.round(scene.startSec * fps)} durationInFrames={Math.max(1, Math.round((scene.endSec - scene.startSec) * fps))}><Scene scene={scene} index={index} hook={hook} vertical={vertical} ctaFromSec={ctaFromSec} /></Sequence>)}
+    <Captions words={words} vertical={vertical} />
+    <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: "rgba(255,255,255,.18)" }}>
+      <div style={{ width: `${progress * 100}%`, height: "100%", background: "white" }} />
+    </div>
+    {brandLabel && !showCta ? <div style={{ position: "absolute", bottom: vertical ? 72 : 36, left: vertical ? 40 : 32, opacity: 0.5 * brandIn, color: "white", fontFamily: "Arial,sans-serif", fontWeight: 800, fontSize: vertical ? 36 : 24, letterSpacing: 1 }}>{brandLabel}</div> : null}
+    {showCta ? <div style={{ position: "absolute", top: vertical ? 160 : 90, left: 48, right: 48, textAlign: "center" }}>
+      {title ? <div style={{ color: "white", fontFamily: "Arial,sans-serif", fontWeight: 900, fontSize: vertical ? 42 : 34, lineHeight: 1.1, textShadow: "0 4px 18px #000" }}>{title}</div> : null}
+      <div style={{ marginTop: 10, color: "white", fontFamily: "Arial,sans-serif", fontWeight: 700, fontSize: vertical ? 24 : 20, opacity: 0.85 }}>{brandLabel || "Follow for the next one"}</div>
+    </div> : null}
+    {voiceFile ? <Audio src={staticFile(voiceFile)} volume={1} /> : null}
+    {musicFile ? <Audio src={staticFile(musicFile)} volume={duckedVolume(words, fps, 0.22)} loop /> : null}
+    {cueHits({ words, scenes, durationSec }).map((cue, index) => (
+      <Sequence key={`cue-${cue.file}-${cue.startSec}-${index}`} from={Math.max(0, Math.round(cue.startSec * fps))} durationInFrames={Math.max(1, Math.round(cue.durationSec * fps))}>
+        <Audio src={staticFile(cue.file)} volume={cue.volume} />
+      </Sequence>
+    ))}
+  </AbsoluteFill>;
 };

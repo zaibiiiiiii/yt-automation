@@ -12,8 +12,14 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: video-project/package-lock.json
+          cache-dependency-path: |
+            video-project/package-lock.json
+            studio/package-lock.json
       - run: npm test
       - run: npm ci --prefix video-project
       - run: npx tsc --noEmit
         working-directory: video-project
+      - run: npm ci --prefix studio
+      - run: npm run studio:test
+      - run: npm run studio:lint
+      - run: npm run studio:build

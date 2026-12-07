@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { auditLog } from "./core/audit.mjs";
-import { loadDotEnv } from "./core/env.mjs";
+import { ROOT_DIR, loadDotEnv } from "./core/env.mjs";
 import { canUploadToday, checkKillSwitch, resetGuardrails } from "./core/guardrails.mjs";
+import { getPromptTopic } from "./core/prompt.mjs";
 import { prepareTransitionSfx, prepareUnderscore } from "./modules/audio.mjs";
 import { runAnalyticsFeedback } from "./modules/analytics.mjs";
 import { moderateComments } from "./modules/moderate.mjs";
@@ -11,8 +14,8 @@ import { routeForApproval } from "./modules/router.mjs";
 import { recordTopicAttempt, scoreAndSelectTopics } from "./modules/scorer.mjs";
 import { scoutTopics } from "./modules/scout.mjs";
 import { generateSourcedScript } from "./modules/script.mjs";
-import { uploadVideo } from "./modules/upload.mjs";
-import { loadOrCreateManifest } from "./modules/visuals.mjs";
+import { chapterLines, composeThumbnail, uploadVideo } from "./modules/upload.mjs";
+import { loadOrCreateManifest, unmatchedVisualFailure } from "./modules/visuals.mjs";
 import { generateVoice } from "./modules/voice.mjs";
 
 loadDotEnv();
@@ -23,31 +26,6 @@ function parseArgs(argv) {
     mode: modeArg ? modeArg.split("=")[1] : "full",
     dryRun: argv.includes("--dry-run") || process.env.DRY_RUN === "true",
   };
-}
-
-function getPromptTopic(prompt) {
-  const explicitHeading = prompt.match(
-    /^\s*(?:#{1,6}\s*)?(?:(?:AI\s+)?MASTER\s+PROMPT|TOPIC|SUBJECT|VIDEO IDEA|NICHE)\s*[:—-]\s*(.{3,120})\s*$/im
-  );
-  if (explicitHeading?.[1]) return explicitHeading[1].trim();
-
-  const aboutPhrase = prompt.match(
-    /\b(?:video|documentary|story|episode)\b[^\n.!?]{0,120}?\b(?:about|on|explaining|covering)\s+([^,\n.;!?]{3,120})/i
-  );
-  if (aboutPhrase?.[1]) return aboutPhrase[1].trim();
-
-  const labeledTopic = prompt.match(/^\s*(?:main\s+)?(?:topic|subject|focus)\s*(?:is|:|—|-)\s*(.{3,120})\s*$/im);
-  if (labeledTopic?.[1]) return labeledTopic[1].trim();
-
-  const firstLine = prompt.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "";
-  const conciseFirstLine = firstLine
-    .replace(/^#{1,6}\s*/, "")
-    .replace(/^(?:create|write|make)\s+(?:an?\s+)?(?:video|story|documentary)\s+(?:about|on)\s+/i, "")
-    .trim();
-  if (conciseFirstLine.length >= 8 && conciseFirstLine.length <= 120 && !/^(act as|your task is|instructions?\b)/i.test(conciseFirstLine)) {
-    return conciseFirstLine;
-  }
-  return null;
 }
 
 async function runProduce({ dryRun }) {
@@ -65,8 +43,18 @@ async function runProduce({ dryRun }) {
   }
 
   const customPrompt = (process.env.CUSTOM_PROMPT || "").trim();
+  const contentMode = (process.env.CONTENT_MODE || "research").toLowerCase();
+  if (!["research", "script", "story"].includes(contentMode)) throw new Error(`CONTENT_MODE must be research, script or story (got "${contentMode}")`);
   let topic;
-  if (customPrompt) {
+  if (customPrompt && contentMode !== "research") {
+    const firstLine = customPrompt.split(/\r?\n/).find((l) => l.trim()) || "";
+    const title = (getPromptTopic(customPrompt) || firstLine.replace(/^#+\s*/, "")).slice(0, 100) || "Untitled video";
+    topic = {
+      id: `prompt:${crypto.createHash("sha1").update(contentMode + customPrompt).digest("hex").slice(0, 12)}`,
+      title, researchQuery: title, editorialBrief: "", url: "https://yt-automation-ui.vercel.app",
+      source: "web_ui_prompt", sources: ["web_ui_prompt"], customPrompt, contentMode,
+    };
+  } else if (customPrompt) {
     const editorialBrief = customPrompt.length > 180 ? customPrompt : "";
     const title = editorialBrief ? getPromptTopic(customPrompt) : customPrompt;
     if (editorialBrief && !title) {
@@ -88,6 +76,7 @@ async function runProduce({ dryRun }) {
       source: "web_ui_prompt",
       sources: ["web_ui_prompt"],
       customPrompt: editorialBrief ? "" : customPrompt,
+      contentMode: "research",
     };
   } else {
     const candidates = await scoutTopics({ dryRun });
@@ -96,7 +85,7 @@ async function runProduce({ dryRun }) {
       console.log("[SCORER] No eligible researched topics passed the 14-day cooldown.");
       return;
     }
-    topic = selected[0];
+    topic = { ...selected[0], contentMode: "research" };
   }
   if (!customPrompt) recordTopicAttempt(topic);
   const runKey = process.env.GITHUB_RUN_ID || crypto.randomUUID();
@@ -112,6 +101,8 @@ async function runProduce({ dryRun }) {
     prepareUnderscore({ videoId, mood }),
     prepareTransitionSfx({ videoId }),
   ]);
+  const unmatched = unmatchedVisualFailure(visuals, scriptObj.scenes);
+  if (unmatched) throw new Error(`Refusing to render ${videoId}: ${unmatched}. Set PEXELS_API_KEY or use queries that match openly licensed footage. Placeholder cards are not published.`);
   const renderResult = await renderBothFormats(
     { videoId, scriptObj, voiceResult, visuals, format, musicFile: underscore.musicFile, sfx },
     { dryRun }
@@ -135,13 +126,21 @@ async function runProduce({ dryRun }) {
     return;
   }
 
+  const videoPath = renderResult.out16x9 || renderResult.out9x16;
+  const thumbPath = path.join(ROOT_DIR, "out", videoId, `${videoId}-thumb.jpg`);
+  if (videoPath && fs.existsSync(videoPath)) {
+    try { await composeThumbnail({ videoPath, visuals, title: scriptObj.title, dest: thumbPath }); } catch { /* Upload still uses a frame if the type overlay fails. */ }
+  }
   const uploadRes = await uploadVideo(
     {
       videoId,
       topic,
       scriptObj,
       visuals,
-      videoPath: renderResult.out9x16 || renderResult.out16x9,
+      videoPath,
+      music: renderResult.music,
+      chapters: chapterLines(renderResult.scenes),
+      thumbPath: fs.existsSync(thumbPath) ? thumbPath : undefined,
     },
     { dryRun }
   );
@@ -159,7 +158,7 @@ async function main() {
   console.log(`[YT-AUTOMATION] mode=${mode} dryRun=${dryRun}`);
 
   if (mode === "analytics" || mode === "full") {
-    const weights = await runAnalyticsFeedback({ dryRun });
+    const weights = await runAnalyticsFeedback({ dryRun: mode === "analytics" && dryRun });
     console.log(`[ANALYTICS] avgRetention=${weights.avgRetentionPct}%`);
   }
   if (mode === "produce" || mode === "full") {
