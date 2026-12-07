@@ -45,30 +45,89 @@ async function researchArticle(source) {
   }
 }
 
-async function callMultiModelJson({ model, prompt }) {
-  if (model.startsWith("gemini") && process.env.GEMINI_API_KEY) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) throw new Error(`Gemini ${model} error ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    return raw ? JSON.parse(raw) : null;
+const ACTIVE_GEMINI_MODEL = () => process.env.GEMINI_ACTIVE_MODEL || "gemini-3.5-flash-lite";
+const OPENAI_FALLBACK_MODEL = () => process.env.OPENAI_FALLBACK_MODEL || "gpt-4o-mini";
+
+// Retired model IDs that the Gemini API now rejects with 404. The Web UI and old
+// workflow inputs still send them, so they are transparently upgraded instead of
+// failing the whole video run.
+const RETIRED_MODEL_ALIASES = new Set([
+  "gemini-1.5-flash",
+  "gemini-1.5-pro",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-pro",
+  "gemini-flash",
+]);
+
+/**
+ * Map a requested model to one the configured providers will actually accept.
+ * - retired Gemini IDs upgrade to the active model
+ * - a provider requested without its API key falls back to the other provider
+ */
+export function resolveLlmModel(requested, { hasGemini = Boolean(process.env.GEMINI_API_KEY), hasOpenai = Boolean(process.env.OPENAI_API_KEY) } = {}) {
+  let model = String(requested || "").trim();
+  let provider;
+  if (model.startsWith("gemini")) provider = "gemini";
+  else if (model.startsWith("gpt")) provider = "openai";
+  else provider = hasGemini ? "gemini" : "openai";
+
+  if (provider === "gemini" && RETIRED_MODEL_ALIASES.has(model)) model = ACTIVE_GEMINI_MODEL();
+  if (provider === "gemini" && !hasGemini && hasOpenai) return { model: OPENAI_FALLBACK_MODEL(), provider: "openai", substituted: true };
+  if (provider === "openai" && !hasOpenai && hasGemini) return { model: ACTIVE_GEMINI_MODEL(), provider: "gemini", substituted: true };
+  if (provider === "gemini" && !hasGemini) {
+    throw new Error(`No API key is configured for ${model}. Add GEMINI_API_KEY or OPENAI_API_KEY to generate narration.`);
   }
-  if (model.startsWith("gpt") && process.env.OPENAI_API_KEY) {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, response_format: { type: "json_object" }, temperature: 0.9, messages: [{ role: "user", content: prompt }] }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) throw new Error(`OpenAI ${model} error ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const data = await res.json();
-    const raw = data?.choices?.[0]?.message?.content;
-    return raw ? JSON.parse(raw) : null;
+  if (provider === "openai" && !hasOpenai) {
+    throw new Error(`No API key is configured for ${model}. Add OPENAI_API_KEY or GEMINI_API_KEY to generate narration.`);
   }
-  throw new Error(`No API key is configured for ${model}. Add GEMINI_API_KEY or OPENAI_API_KEY to generate researched narration.`);
+  return { model, provider, substituted: model !== requested };
+}
+
+async function callGeminiJson(model, prompt) {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 300);
+    const unavailable = res.status === 404 || res.status === 400;
+    return { ok: false, status: res.status, unavailable, error: new Error(`Gemini ${model} error ${res.status}: ${body}`) };
+  }
+  const data = await res.json();
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  return { ok: true, value: raw ? JSON.parse(raw) : null };
+}
+
+async function callOpenaiJson(model, prompt) {
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, response_format: { type: "json_object" }, temperature: 0.9, messages: [{ role: "user", content: prompt }] }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 300);
+    const unavailable = res.status === 404 || res.status === 400;
+    return { ok: false, status: res.status, unavailable, error: new Error(`OpenAI ${model} error ${res.status}: ${body}`) };
+  }
+  const data = await res.json();
+  const raw = data?.choices?.[0]?.message?.content;
+  return { ok: true, value: raw ? JSON.parse(raw) : null };
+}
+
+async function callMultiModelJson({ model: requestedModel, prompt }) {
+  const resolved = resolveLlmModel(requestedModel);
+  let attempt = await (resolved.provider === "openai" ? callOpenaiJson(resolved.model, prompt) : callGeminiJson(resolved.model, prompt));
+  // A retired/unknown model ID must not kill the run: retry once with the active default.
+  if (!attempt.ok && attempt.unavailable && resolved.provider === "gemini" && resolved.model !== ACTIVE_GEMINI_MODEL()) {
+    const fallback = await callGeminiJson(ACTIVE_GEMINI_MODEL(), prompt);
+    if (fallback.ok) attempt = fallback;
+  }
+  if (!attempt.ok) throw attempt.error;
+  return attempt.value ?? null;
 }
 
 export function enforceClaimSourcing(claims, sources, videoId) {
@@ -88,25 +147,41 @@ function isCreativeRequest(prompt) {
   return /\b(meets?|befriends?|journey|adventure|sails?|floats?|discovers?|rescues?|talks?|dreams?|learns?)\b/i.test(text);
 }
 
+async function searchWikipediaSummaries(query) {
+  const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
+  searchUrl.search = new URLSearchParams({ action: "query", list: "search", srsearch: query.slice(0, 180), srlimit: "5", format: "json", origin: "*" }).toString();
+  const searchResponse = await fetch(searchUrl, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
+  if (!searchResponse.ok) return [];
+  const matches = (await searchResponse.json())?.query?.search || [];
+  const found = [];
+  for (const match of matches.slice(0, 3)) {
+    const summaryResponse = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(match.title.replace(/ /g, "_"))}`, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
+    if (!summaryResponse.ok) continue;
+    const summary = await summaryResponse.json();
+    if (summary.extract) {
+      found.push({
+        title: summary.title || match.title,
+        url: summary.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(match.title.replace(/ /g, "_"))}`,
+        source: "Wikipedia reference",
+        evidence: summary.extract,
+      });
+    }
+  }
+  return found;
+}
+
 export async function generateSourcedScript(topic, videoId, { model = process.env.LLM_MODEL || "gemini-3.5-flash-lite" } = {}) {
   const creativeRequested = isCreativeRequest(topic.customPrompt || topic.editorialBrief);
   const rawSources = creativeRequested ? [] : (topic.sourceItems || []).filter((item) => item.url).slice(0, 5);
   if (!creativeRequested && (topic.customPrompt || topic.editorialBrief)) {
-    try {
-      const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
-      const searchQuery = topic.researchQuery || topic.title || topic.customPrompt;
-      searchUrl.search = new URLSearchParams({ action: "query", list: "search", srsearch: searchQuery.slice(0, 180), srlimit: "5", format: "json", origin: "*" }).toString();
-      const searchResponse = await fetch(searchUrl, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
-      if (searchResponse.ok) {
-        const matches = (await searchResponse.json())?.query?.search || [];
-        for (const match of matches.slice(0, 3)) {
-          const summaryResponse = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(match.title.replace(/ /g, "_"))}`, { headers: { "User-Agent": "VideoStudioResearch/1.0 (https://yt-automation-ui.vercel.app)" }, signal: AbortSignal.timeout(10_000) });
-          if (!summaryResponse.ok) continue;
-          const summary = await summaryResponse.json();
-          if (summary.extract) rawSources.push({ title: summary.title || match.title, url: summary.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(match.title.replace(/ /g, "_"))}`, source: "Wikipedia reference", evidence: summary.extract });
-        }
-      }
-    } catch { /* The source gate below will stop an unresearched prompt from being fabricated. */ }
+    const searchQuery = topic.researchQuery || topic.title || topic.customPrompt;
+    for (let attempt = 0; attempt < 2 && rawSources.length === 0; attempt++) {
+      try {
+        // One retry: a transient Wikipedia hiccup must not fail the whole run.
+        rawSources.push(...(await searchWikipediaSummaries(searchQuery)));
+      } catch { /* The source gate below will stop an unresearched prompt from being fabricated. */ }
+      if (rawSources.length === 0 && attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
   }
   const researched = await Promise.all(rawSources.map((source) => source.evidence ? Promise.resolve(source) : researchArticle(source)));
   const sources = researched.map((source, i) => ({ id: `SRC-${i + 1}`, name: source.source || source.title || "Web source", title: source.title || topic.title, url: source.url, evidence: source.evidence }));

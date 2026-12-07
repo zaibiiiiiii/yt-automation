@@ -17,9 +17,30 @@ import {
 import { classifyComment } from "../src/modules/moderate.mjs";
 import { routeForApproval } from "../src/modules/router.mjs";
 import { scoreAndSelectTopics } from "../src/modules/scorer.mjs";
-import { enforceClaimSourcing } from "../src/modules/script.mjs";
+import { enforceClaimSourcing, resolveLlmModel } from "../src/modules/script.mjs";
 import { validateVisualManifest } from "../src/modules/visuals.mjs";
 import { alignScenesToWords } from "../src/modules/render.mjs";
+
+test("retired model IDs upgrade to the active model instead of failing the run", () => {
+  const active = process.env.GEMINI_ACTIVE_MODEL || "gemini-3.5-flash-lite";
+  for (const retired of ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"]) {
+    const resolved = resolveLlmModel(retired, { hasGemini: true, hasOpenai: false });
+    assert.equal(resolved.provider, "gemini");
+    assert.equal(resolved.model, active);
+    assert.equal(resolved.substituted, true);
+  }
+  // Current model passes through untouched.
+  assert.deepEqual(resolveLlmModel(active, { hasGemini: true, hasOpenai: false }), { model: active, provider: "gemini", substituted: false });
+});
+
+test("missing provider key falls back to the other provider rather than throwing", () => {
+  const resolved = resolveLlmModel("gpt-4o", { hasGemini: true, hasOpenai: false });
+  assert.equal(resolved.provider, "gemini");
+  assert.ok(resolved.model.startsWith("gemini-"));
+  assert.equal(resolveLlmModel("gemini-3.5-flash-lite", { hasGemini: false, hasOpenai: true }).provider, "openai");
+  // No key anywhere is still a hard, explainable failure.
+  assert.throws(() => resolveLlmModel("gemini-3.5-flash-lite", { hasGemini: false, hasOpenai: false }), /No API key/);
+});
 
 test("scorer filters blocklist, dedupes, and respects 14-day buffer", () => {
   const origHistory = readJson("state/history.json", null);

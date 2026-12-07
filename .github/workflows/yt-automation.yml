@@ -81,7 +81,9 @@ jobs:
             node src/cli.mjs --mode=${{ github.event.inputs.mode || 'full' }}
           fi
       - name: Publish Raw MP4s to Private Release for In-App Video Player
-        if: always() && github.ref == 'refs/heads/main' && github.event.inputs.dry_run != 'true'
+        # Runs for dry-run (preview) runs too: the Web UI player streams MP4s from this
+        # prerelease, so skipping it for previews leaves finished videos invisible.
+        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
