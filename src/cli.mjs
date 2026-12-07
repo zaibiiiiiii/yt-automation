@@ -105,7 +105,7 @@ async function runProduce({ dryRun }) {
   const scriptObj = await generateSourcedScript(topic, videoId);
   const voiceResult = await generateVoice(scriptObj, { dryRun });
   const format = process.env.VIDEO_FORMAT || "9x16";
-  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes, orientation: format === "9x16" ? "portrait" : "landscape" });
+  const visuals = await loadOrCreateManifest(videoId, { topicQuery: topic.title, scenes: scriptObj.scenes, orientation: format === "9x16" ? "portrait" : "landscape", topicUrl: topic.url || "" });
   const renderResult = await renderBothFormats(
     { videoId, scriptObj, voiceResult, visuals, format },
     { dryRun }

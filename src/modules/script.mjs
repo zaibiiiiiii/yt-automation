@@ -217,7 +217,12 @@ export async function generateSourcedScript(topic, videoId, { model = process.en
 
   const sourcePacket = usable.map((source) => `${source.id} | ${source.title} | ${source.url}\n${source.evidence}`).join("\n\n--- SOURCE ---\n\n");
   const instruction = (process.env.FEEDBACK_NOTES || "").trim();
-  const outputShape = `Return JSON with: {"title": string, "hook": string, "claims": [{"text": string, "sourceIds": string[]}], "scenes": [{"narration": string, "visualQuery": string, "visualType": "footage"|"image"|"graphic", "overlayText": string, "sourceIds": string[]}]}.`;
+  const outputShape = `Return JSON with: {"title": string, "hook": string, "claims": [{"text": string, "sourceIds": string[]}], "scenes": [{"narration": string, "visualQuery": string, "visualType": "footage"|"image"|"graphic", "overlayText": string, "sourceIds": string[]]}].
+CRITICAL visual rules (scenes that cannot be illustrated lose viewers):
+- visualQuery MUST be a generic stock-media search phrase of 2-6 words that a stock library would actually return, e.g. "server room close up", "old map candlelight", "city timelapse night", "circuit board macro", "archive soldiers marching". NEVER describe a specific screenshot, webpage, app UI, dashboard, or a named product's interface — stock libraries do not have those. Translate the scene's MEANING into a metaphorical filmable image instead.
+- Vary visualQuery across scenes (mix locations and shot scales: wide, close-up, macro, aerial).
+- overlayText: at most 6 words, punchy keyword phrase (not a sentence fragment), e.g. "ONE LINE OF CODE", "440 MILLION GONE".
+- visualType: "footage" for real-world b-roll, "image" for photos or illustrations, "graphic" only as a last resort.`;
   const prompt = creativeRequested
     ? `Create an original, gentle, toddler-friendly story video based only on this exact idea: ${topic.customPrompt || topic.editorialBrief}. Keep the requested characters, objects, setting, and action central from beginning to end. Do not switch to facts about a franchise, film, award, or unrelated subject. Make a clear beginning, a small child-safe challenge, and a warm resolution. Do not use real-world factual claims, existing copyrighted characters, or source material. ${instruction ? `Apply this editorial feedback: ${instruction}.` : ""} ${outputShape} Set claims to []. Write 6-8 distinct scenes, with 1-2 short spoken sentences per scene, concrete animated visual ideas, and concise on-screen text. Target 50-90 seconds of narration. Every scene's narration and visualQuery must directly advance the requested story.`
     : `Create an original, visually specific, high-retention YouTube video that directly answers this topic: ${topic.title}. The topic is the controlling instruction. Never change subjects to match an unrelated source. ${topic.editorialBrief ? `Use this user-provided editorial brief as style and subject guidance, while selecting one concrete episode that is supported by directly relevant research: ${topic.editorialBrief}.` : ""} ${instruction ? `Apply this editorial feedback: ${instruction}.` : ""}
@@ -231,7 +236,7 @@ Write 6-10 scenes, each with one concrete visual idea and 1-3 short narration se
     narration: String(scene.narration).trim(),
     visualQuery: String(scene.visualQuery).trim(),
     visualType: ["footage", "image", "graphic"].includes(scene.visualType) ? scene.visualType : "footage",
-    overlayText: String(scene.overlayText || "").trim().slice(0, 70),
+    overlayText: String(scene.overlayText || "").trim().slice(0, 48),
     sourceIds: (scene.sourceIds || []).filter((id) => usable.some((source) => source.id === id)),
   }));
   if (scenes.length < 4) throw new Error("The research model did not return enough distinct scenes for a complete video.");
