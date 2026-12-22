@@ -102,6 +102,12 @@
       "title": "Pi Roam",
       "url": "https://pi.dev/roam",
       "ts": "2026-12-21T20:06:49.214Z"
+    },
+    {
+      "id": "hn:51009951",
+      "title": "Claude Opus 5.6 requires data retention by default",
+      "url": "https://claude.com/changelog/claude-opus-5-6-data-retention",
+      "ts": "2026-12-22T17:53:24.679Z"
     }
   ]
 }
