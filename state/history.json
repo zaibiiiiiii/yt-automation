@@ -120,6 +120,12 @@
       "title": "Trending Repository: stablyai/orca",
       "url": "https://github.com/stablyai/orca",
       "ts": "2026-12-24T17:36:02.335Z"
+    },
+    {
+      "id": "hn:51050196",
+      "title": "Found a backdoor on my NixOS laptop",
+      "url": "https://discourse.nixos.org/t/found-a-backdoor-on-my-nixos-laptop-disguised-as-a-nix-update-service/80793",
+      "ts": "2026-12-25T17:30:56.324Z"
     }
   ]
 }
