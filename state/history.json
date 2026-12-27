@@ -132,6 +132,12 @@
       "title": "King Charles Warns of A.I. Dangers in Christmas Address",
       "url": "https://www.nytimes.com/2026/12/25/world/europe/king-charles-christmas-message.html",
       "ts": "2026-12-26T16:48:10.518Z"
+    },
+    {
+      "id": "hn:51072633",
+      "title": "New Collision Attacks on SHA-512 (37- and 38-step practical collisions)",
+      "url": "https://eprint.iacr.org/2026/3595",
+      "ts": "2026-12-27T17:17:50.900Z"
     }
   ]
 }
